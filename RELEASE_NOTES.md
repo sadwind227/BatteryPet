@@ -4,6 +4,8 @@
 
 ## 本次更新
 
+- 版权与致谢勘误：FerrisPulse 仅作为公开 VID/PID 和型号资料参考，未复制、修改或分发其源代码。BatteryPet 实现代码仍采用 MIT 许可证。
+
 - 新增雷蛇 Viper Ultimate、ATK、迈从 K7 V2 Ultra+、ROG Omni 和更多罗技 LIGHTSPEED 接收器的实验支持。覆盖 17 组 VID/PID，另收录 17 个 ROG 配对子设备 PID。
 - 改进 HID++ 请求匹配与电量功能反查，减少延迟回包及无效读数的影响。
 - 设备适配改为五步向导。可直接导入候选、保存对照进度，继续验证或管理已启用的扩展。

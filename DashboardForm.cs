@@ -485,7 +485,7 @@ sealed class AboutPage : Panel
             OpenRazer、Solaar、libratbag 和 OpenRGB 为雷蛇、罗技及其他外设的协议研究提供了参考。感谢 HIDAPI 社区分享 Windows HID 通信经验。
 
             设备适配
-            感谢 Voltide 和 FerrisPulse 分享多品牌设备的接口与报文研究，也感谢 EZ2.4G 和 INCOTT Driver 提供研究参考。
+            感谢 Voltide 分享多品牌设备的接口与报文研究。FerrisPulse 仅用于核对公开 VID/PID 和型号信息，BatteryPet 未复制、修改或分发其源代码。也感谢 EZ2.4G 和 INCOTT Driver 提供研究参考。
 
             桌宠设计与运行环境
             感谢 DeepSeek Balance Whale Widget 和 Coopanion 带来的交互灵感，以及 Microsoft 和 .NET 社区提供的运行环境。

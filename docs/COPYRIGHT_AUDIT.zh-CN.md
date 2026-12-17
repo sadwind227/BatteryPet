@@ -29,7 +29,7 @@
 | `BatteryPet.dll`、JSON 输出 | 从本版清单内源码构建 | 纳入；依赖表仅含 BatteryPet 项目 |
 | `BatteryPet.exe` | .NET Windows apphost 8.0.27 | 随附原始 MIT 与上游第三方声明 |
 | 系统 DLL、字体、.NET 与 Python 运行环境 | 本机已安装系统或运行环境 | 不复制进发布包 |
-| FerrisPulse / EZ2.4G / INCOTT / DeepSeek Widget / Coopanion | 研究和交互参考 | 不捆绑其应用源码、音频或美术 |
+| FerrisPulse / EZ2.4G / INCOTT / DeepSeek Widget / Coopanion | 公开设备信息、研究和交互参考 | FerrisPulse 仅用于 VID/PID 和型号信息参考。未复制、修改或分发 FerrisPulse 源代码。不捆绑其他项目的应用源码、音频或美术 |
 
 示例图 SHA-256：`cbaba4d89387e8759cd492d02651b0efd26ae08221d25d6af3e2fc1257cd9abd`。它的完整声明在 [SOURCE.md](../Examples/CustomPet/SOURCE.md)。
 

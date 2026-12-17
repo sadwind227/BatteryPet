@@ -117,7 +117,7 @@ Optional app checks: `--ui-check`, `--adapt-check`, `--icon-check`. `--demo` use
 
 Copyright © 2026 sadwind227 (清风)
 
-Thank you to everyone who tested devices and shared readings, and to the OpenRazer, Solaar, libratbag, OpenRGB, HIDAPI, Voltide and FerrisPulse communities for publishing their protocol research. See [credits and project links](THIRD_PARTY_NOTICES.md).
+Thank you to everyone who tested devices and shared readings, and to the OpenRazer, Solaar, libratbag, OpenRGB, HIDAPI, Voltide and FerrisPulse communities for publishing public peripheral information. FerrisPulse was used only as a reference for VID/PID and model information. No FerrisPulse source code was copied, modified, or distributed. See [credits and project links](THIRD_PARTY_NOTICES.md).
 
 BatteryPet application source is distributed under [MIT](LICENSE). See [licensing](docs/LICENSING.zh-CN.md). The .NET executable host carries its [upstream license and notices](licenses/dotnet/README.md). The optional sample character image was created by the maintainer, who states that its character is in the public domain and confirms public redistribution rights; its [separate provenance and bundle scope](Examples/CustomPet/SOURCE.md) do not automatically make the image MIT licensed.
 

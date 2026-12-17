@@ -117,7 +117,7 @@ powershell -ExecutionPolicy Bypass -File scripts/package.ps1 -Version 0.9.0
 
 Copyright © 2026 sadwind227（清风）
 
-感谢参与测试、反馈问题和分享设备读数的用户，也感谢 OpenRazer、Solaar、libratbag、OpenRGB、HIDAPI、Voltide 和 FerrisPulse 社区公开外设协议研究。详见[致谢与项目链接](THIRD_PARTY_NOTICES.md)。
+感谢参与测试、反馈问题和分享设备读数的用户，也感谢 OpenRazer、Solaar、libratbag、OpenRGB、HIDAPI、Voltide 和 FerrisPulse 社区公开的外设资料。FerrisPulse 在本项目中仅用于 VID/PID 和型号信息参考，未复制、修改或分发其源代码。详见[致谢与项目链接](THIRD_PARTY_NOTICES.md)。
 
 程序源码采用 [MIT](LICENSE)，详见[许可说明](docs/LICENSING.zh-CN.md)。.NET 启动器随附[原始许可证与第三方声明](licenses/dotnet/README.md)。可选示例角色图由维护者制作；维护者声明角色属于公有领域并确认持有公开分发权。[素材来源及随包范围](Examples/CustomPet/SOURCE.md)单独记录，图片不会自动改授 MIT。
 

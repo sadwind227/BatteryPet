@@ -16,9 +16,9 @@ Copyright © 2026 sadwind227（清风）
 - [OpenRGB](https://gitlab.com/CalcProgrammer1/OpenRGB) · 厂商 HID 接口识别 / Vendor HID interface selection
 - [HIDAPI](https://github.com/libusb/hidapi) · Windows HID 报告传输 / Windows HID report handling
 - [Voltide](https://github.com/sdparklab/Voltide) · ATK、迈从与 ROG 接收器 / ATK, MCHOSE and ROG receivers
-- [FerrisPulse](https://github.com/Ferris-echo/FerrisPulse) · 外设适配与报文核对 / Peripheral support and report comparison
+- [FerrisPulse](https://github.com/Ferris-echo/FerrisPulse) · 设备 VID/PID 与公开接口资料参考。未复制、修改或分发其源代码 / Device VID/PID and public interface reference. No FerrisPulse source code was copied, modified, or distributed
 
-以上项目为研究参考，各项目保留各自的版权和许可。感谢 Microsoft 与 .NET 社区提供运行环境。随包组件和示例图片的授权范围见下文。
+以上项目仅作为公开资料、设备识别信息或协议研究参考。BatteryPet 未复制 FerrisPulse 的源代码，BatteryPet 的实现代码由本项目独立编写并采用 MIT 许可证。各参考项目保留各自的版权和许可。感谢 Microsoft 与 .NET 社区提供运行环境。随包组件和示例图片的授权范围见下文。
 
 ## Windows executable host
 

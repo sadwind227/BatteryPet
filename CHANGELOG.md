@@ -60,7 +60,7 @@
 # v0.6.0-dev — Unreleased / 未发布
 
 - Historical experiment: an inactive GPL decoder was staged; it is excluded from v0.6.3-dev. / 历史试验曾暂存未启用解析器，v0.6.3-dev 已排除。
-- Ported Rapoo battery status decoder from pinned FerrisPulse revision; not enabled as a hardware provider, not live-device verified.
+- Corrected attribution record: BatteryPet uses public device identifiers and interface information as reference. No FerrisPulse source code is included or distributed.
 - No change to immutable v0.5.0 release archives.
 
 # Changelog / 版本记录
