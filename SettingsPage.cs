@@ -15,7 +15,7 @@ sealed class SettingsPage : FlowLayoutPanel
     readonly List<RoundedPanel> cards = new();
     bool syncing;
 
-    public SettingsPage(Preferences prefs, Action apply, Action applyRefresh, Action<bool>? setAutoStart)
+    public SettingsPage(Preferences prefs, Action apply, Action applyRefresh, Action<bool>? setAutoStart, Action? checkRelease = null, Action? updatePreferences = null)
     {
         this.prefs = prefs; this.apply = apply; this.applyRefresh = applyRefresh; this.setAutoStart = setAutoStart;
         Dock = DockStyle.Fill; FlowDirection = FlowDirection.TopDown; WrapContents = false; AutoScroll = true; Padding = new(0, 8, 0, 0);
@@ -30,6 +30,21 @@ sealed class SettingsPage : FlowLayoutPanel
         refreshCard.Controls.Add(new Label { Text = "秒", Location = new(255, 47), Size = new(40, 27), ForeColor = Ui.Muted });
         refreshCard.Controls.Add(Note("输入秒数或点击上下箭头，修改后自动保存并立即生效。范围 30–3600 秒；60 秒 = 1 分钟。", 20, 88));
         refreshSeconds.BringToFront();
+
+        var updates = Card("GitHub 版本更新", 205);
+        var check = new SeaSwitch("启动时及每 6 小时检查更新") { Location = new(20, 42), Width = 340, Checked = prefs.CheckUpdates };
+        var download = new SeaSwitch("自动下载安装包，手动安装") { Location = new(20, 78), Width = 340, Checked = prefs.DownloadUpdates, Enabled = check.Checked };
+        var now = new SeaButton("检查更新") { Location = new(20, 118) };
+        var folder = new SeaButton("打开更新目录") { Location = new(156, 118) };
+        updates.Controls.AddRange([check, download, now, folder, Note("仅访问 GitHub 发布信息，不上传设备数据。升级保留本地适配、验证记录和个人设置。", 20, 166)]);
+        check.CheckedChanged += (_, _) =>
+        {
+            prefs.CheckUpdates = download.Enabled = check.Checked;
+            updatePreferences?.Invoke();
+        };
+        download.CheckedChanged += (_, _) => { prefs.DownloadUpdates = download.Checked; updatePreferences?.Invoke(); };
+        now.Click += (_, _) => checkRelease?.Invoke();
+        folder.Click += (_, _) => App.ShowUpdateLocation();
 
         var picture = Card("自定义桌宠图片", 160);
         imageLabel = Note("内置小鲸鱼", 20, 43); picture.Controls.Add(imageLabel);

@@ -12,3 +12,7 @@
 GPU：本机 Windows 性能计数器没有提供 `GPU Engine` 进程级对象；NVIDIA `pmon` 采样也未列出 BatteryPet。无法据此报告准确的进程 GPU 百分比或集成显卡占用。全局显卡利用率包含其他程序，不能算到 BatteryPet 名下。
 
 这些数字代表空闲托盘和默认桌宠动画，不代表自定义大图/GIF、多个扩展适配器或成功的真实硬件读取。本自动化会话枚举到 C547 接收器，但打开 HID 接口受到 Windows 错误 5 限制，因此未测到真实轮询期间的资源峰值。桌宠动画通过 50 毫秒 WinForms 计时器重绘；隐藏桌宠时计时器停止。
+
+## 可靠性计划入口
+
+当前行为和后续目标分别记录在[操作手册](RELIABILITY_OPERATIONS.zh-CN.md)、[改进清单](RELIABILITY_IMPROVEMENTS.zh-CN.md)与[工程方案](RELIABILITY_ENGINEERING.zh-CN.md)。旧版本测量与历史验证不作为新 C# 后端的实机结论。

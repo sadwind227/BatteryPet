@@ -1,4 +1,4 @@
-﻿// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MIT
 // Copyright (c) 2026 sadwind227
 using System.Diagnostics;
 using System.Text;
@@ -63,8 +63,10 @@ static class NativeAdaptation
         for (string? p = source; p != null; p = Path.GetDirectoryName(p)) if (Linked(p)) throw new IOException("请选择非链接目录，避免分析跳出所选位置");
         if (!directory && !Extensions.Contains(Path.GetExtension(source)) && Path.GetExtension(source).ToLowerInvariant() is not (".exe" or ".asar")) throw new IOException("请选择程序、脚本、ASAR 或目录");
         string root = directory ? source : Path.GetDirectoryName(source)!;
-        var devices = new JsonArray(); string deviceError = "";
-        if (inventory) try { foreach (var d in NativeHid.Enumerate()) devices.Add(new JsonObject { ["vid"] = d.Vid.ToString("X4"), ["pid"] = d.Pid.ToString("X4"), ["usage_page"] = d.UsagePage, ["usage"] = d.Usage, ["input_length"] = d.InputLength, ["feature_length"] = d.FeatureLength, ["output_length"] = d.OutputLength, ["name"] = d.Product.Length > 0 ? d.Product : "HID 设备", ["firmware"] = d.Version, ["accessible"] = d.Error.Length == 0 }); } catch (Exception ex) { deviceError = ex.Message; }
+        var known = new HashSet<string>(); var devices = new JsonArray(); string deviceError = "";
+        if (inventory) try { foreach (var d in NativeHid.Enumerate()) {
+            if (BatteryEngine.Catalog.TryGetValue((d.Vid,d.Pid), out var profile) && profile.Matches(d)) known.Add(profile.Model);
+            devices.Add(new JsonObject { ["vid"] = d.Vid.ToString("X4"), ["pid"] = d.Pid.ToString("X4"), ["usage_page"] = d.UsagePage, ["usage"] = d.Usage, ["input_length"] = d.InputLength, ["feature_length"] = d.FeatureLength, ["output_length"] = d.OutputLength, ["name"] = d.Product.Length > 0 ? d.Product : "HID 设备", ["firmware"] = d.Version, ["accessible"] = d.Error.Length == 0 }); } } catch (Exception ex) { deviceError = ex.Message; }
         int scanned = 0, bytesRead = 0, archives = 0, visited = 0; var evidence = new JsonArray(); var warnings = new JsonArray();
         bool Limit() => visited > 4000 || scanned >= 1000 || bytesRead >= 32_000_000 || evidence.Count >= 80;
         void Inspect(string relative, byte[] bytes)
@@ -105,7 +107,7 @@ static class NativeAdaptation
         if (!directory && Extensions.Contains(Path.GetExtension(source))) FileEntry(source); else Walk(root, 0);
         if (Limit() && warnings.Count < 10) warnings.Add("已到达分析数量/体积上限，可选择更小的资源目录");
         return new() { ["schema_version"] = 1, ["source_name"] = Path.GetFileName(source), ["scanned_files"] = scanned, ["read_bytes"] = bytesRead, ["archives"] = archives, ["devices"] = devices, ["device_error"] = deviceError, ["evidence"] = evidence, ["warnings"] = warnings,
-            ["known_match"] = devices.Any(d => d!["vid"]!.GetValue<string>() == "046D" && d["pid"]!.GetValue<string>() == "C547") ? "检测到罗技 C547 接收器，可使用内置 HID++ 采集，无需重复适配" : "",
+            ["known_match"] = known.Count > 0 ? "符合内置接口特征，需实际读取确认：" + string.Join("、", known) : "",
             ["summary"] = evidence.Count > 0 ? $"找到 {evidence.Count} 处电量线索；线索不是已验证协议。" : "未找到可用脚本线索；原生二进制或加密协议可能需要人工适配。" };
     }
     public static string Quote(string value) => "'" + value.Replace("'", "''") + "'";
@@ -208,14 +210,33 @@ static class NativeAdaptation
             case "run": return await RunJob(Need("--job"), Option("--agent"), CancellationToken.None);
         }
         var d = NativeAdapters.Validate(NativeAdapters.Load(Need("--adapter")));
-        if (args[0] == "check") { var result = NativeAdapters.Status(d); result["name"] = d["name"]!.DeepClone(); result["kind"] = d["kind"]!.DeepClone(); result["fingerprint"] = NativeAdapters.Fingerprint(d); result["message"] = d["notes"]!.DeepClone(); return result; }
+        string fingerprint = NativeAdapters.Fingerprint(d);
+        if (Option("--fingerprint") is string imported && imported != fingerprint)
+            throw new InvalidDataException("候选文件内容已改变，请重新导入并核对设备。");
+        if (args[0] == "check")
+        {
+            var result = NativeAdapters.Status(d);
+            result["name"] = d["name"]!.DeepClone();
+            result["kind"] = d["kind"]!.DeepClone();
+            result["fingerprint"] = fingerprint;
+            result["target"] = (d["device"]!["vid"] + ":" + d["device"]!["pid"]).ToUpperInvariant();
+            result["enabled"] = File.Exists(Path.Combine(NativeAdapters.Storage, "enabled", fingerprint + ".json"));
+            result["message"] = d["notes"]!.DeepClone();
+            return result;
+        }
         if (args[0] == "probe")
         {
             var reading = NativeAdapters.Probe(d); var status = Option("--expected") is string raw ? NativeAdapters.Observe(d, reading, int.Parse(raw)) : NativeAdapters.Status(d);
             status["reading"] = reading; status["message"] = status["verified"]!.GetValue<bool>() ? "两个不同电量值已验证，可启用" : "试读完成，尚需两个不同真实电量对照"; return status;
         }
         if (args[0] == "enable") { NativeAdapters.Enable(d); return new() { ["message"] = "适配已启用，下次刷新参与采集" }; }
-        if (args[0] == "disable") { NativeAdapters.Disable(d); return new() { ["message"] = "该扩展适配已禁用" }; }
+        if (args[0] == "disable")
+        {
+            string saved = Path.Combine(NativeAdapters.Storage, "saved", fingerprint + ".json");
+            NativeAdapters.Save(saved, d);
+            NativeAdapters.Disable(d);
+            return new() { ["message"] = "已禁用，候选和验证记录已保留。", ["saved"] = saved };
+        }
         throw new InvalidDataException("未知适配操作");
     }
 }

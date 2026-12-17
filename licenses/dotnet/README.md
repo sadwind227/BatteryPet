@@ -1,6 +1,6 @@
 # Bundled Microsoft .NET runtime notices
 
-BatteryPet 0.7.0-dev publishes self-contained Windows x64 binaries with Microsoft.NETCore.App.Runtime.win-x64 and Microsoft.WindowsDesktop.App.Runtime.win-x64 8.0.27. These runtimes are included; Python is not.
+BatteryPet 0.8.1 publishes self-contained Windows x64 binaries with Microsoft.NETCore.App.Runtime.win-x64 and Microsoft.WindowsDesktop.App.Runtime.win-x64 8.0.27. These runtimes are included; Python is not.
 
 Runtime licenses are copied verbatim from the official Microsoft NuGet runtime packages: LICENSE.TXT, THIRD-PARTY-NOTICES.TXT and WindowsDesktop-LICENSE.txt. WPF and WinForms third-party notices are copied from their official v8.0.27 source tags:
 - https://github.com/dotnet/wpf/blob/v8.0.27/THIRD-PARTY-NOTICES.TXT

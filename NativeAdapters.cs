@@ -1,4 +1,4 @@
-﻿// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MIT
 // Copyright (c) 2026 sadwind227
 using System.Diagnostics;
 using System.Text;
@@ -56,6 +56,8 @@ static class NativeAdapters
         JsonArray arr => "[" + string.Join(", ", arr.Select(Canonical)) + "]", JsonValue v when v.TryGetValue<string>(out var text) => Quote(text), _ => n.ToJsonString()
     };
     public static string Fingerprint(JsonObject d) => NativeLogitech.Hash(Canonical(Validate(d)));
+    internal static bool IsTarget(JsonObject definition, string identity, string? targetId) => targetId == null ||
+        targetId == "extension:" + Fingerprint(definition)[..12] + ":" + NativeLogitech.Hash(identity)[..16];
     public static JsonObject Decode(JsonObject d, byte[] reply)
     {
         Validate(d); var r = d["report"]!; int N(string key) => r[key]!.GetValue<int>();
@@ -64,22 +66,29 @@ static class NativeAdapters
         if (percent is < 0 or > 100) throw new InvalidDataException("电量超出 0–100，拒绝猜测或截断");
         return new() { ["percent"] = (int)(percent + .5), ["charging"] = r["charge_offset"] != null && (reply[N("charge_offset")] & N("charge_mask")) != 0, ["charge_known"] = r["charge_offset"] != null, ["battery_raw"] = raw };
     }
-    public static JsonObject Probe(JsonObject d)
+    public static JsonObject Probe(JsonObject d, string? targetId = null)
+    {
+        Validate(d);
+        if (Text(d["kind"]) == "unsupported") throw new InvalidDataException("候选协议尚不支持，不能试读或启用");
+        return Probe(d, targetId, NativeHid.Enumerate(), iface => new NativeHid(iface.Path));
+    }
+    internal static JsonObject Probe(JsonObject d, string? targetId, IEnumerable<HidInterface> interfaces, Func<HidInterface, IAdapterTransport> open)
     {
         Validate(d); if (Text(d["kind"]) == "unsupported") throw new InvalidDataException("候选协议尚不支持，不能试读或启用");
         var match = d["device"]!; var r = d["report"]!; var errors = new List<string>();
-        foreach (var iface in NativeHid.Enumerate().Where(i => i.Vid == Convert.ToInt32(Text(match["vid"]), 16) && i.Pid == Convert.ToInt32(Text(match["pid"]), 16) && i.UsagePage == match["usage_page"]!.GetValue<int>() && i.Usage == match["usage"]!.GetValue<int>()))
+        foreach (var iface in interfaces.Where(i => i.Vid == Convert.ToInt32(Text(match["vid"]), 16) && i.Pid == Convert.ToInt32(Text(match["pid"]), 16) && i.UsagePage == match["usage_page"]!.GetValue<int>() && i.Usage == match["usage"]!.GetValue<int>()))
         {
+            if (!IsTarget(d, iface.Identity, targetId)) continue;
             try
             {
                 bool feature = Text(d["kind"]) == "hid_feature"; int length = r["length"]!.GetValue<int>(), id = r["id"]!.GetValue<int>();
                 if ((feature ? iface.FeatureLength : iface.InputLength) != length) throw new InvalidDataException("实际 HID 报告长度不匹配");
-                using var dev = new NativeHid(iface.Path); byte[]? reply = null;
+                using var dev = open(iface); byte[]? reply = null;
                 if (feature) reply = dev.Feature(id, length);
                 else { var timer = Stopwatch.StartNew(); while (timer.ElapsedMilliseconds < 1200) { var input = dev.Read(); if (input != null && input.Length > 0 && input[0] == id) { reply = input; break; } } }
                 if (reply == null) throw new IOException("未返回所需报告，可能需要查询命令；不会自动重放");
                 var result = Decode(d, reply); string key = NativeLogitech.Hash(iface.Identity)[..16];
-                result["id"] = "extension:" + Fingerprint(d)[..12] + ":" + key; result["name"] = Text(d["name"]); result["status"] = "已验证扩展"; result["connection"] = "HID"; result["device_key"] = key; result["firmware"] = iface.Version; result["report_hash"] = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(reply)).ToLowerInvariant(); return result;
+                result["id"] = "extension:" + Fingerprint(d)[..12] + ":" + key; result["name"] = Text(d["name"]); result["status"] = "已验证扩展"; result["connection"] = "HID"; result["source"] = "extension"; result["queriedAt"] = DateTimeOffset.UtcNow; result["device_key"] = key; result["firmware"] = iface.Version; result["report_hash"] = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(reply)).ToLowerInvariant(); return result;
             }
             catch (Exception ex) { errors.Add(ex.Message); }
         }
@@ -104,12 +113,15 @@ static class NativeAdapters
                 catch (Exception) { /* Invalid observations cannot grant verification. */ }
             }
         }
-        int count = groups.Values.Select(v => v.Count).DefaultIfEmpty().Max(); return new() { ["verified"] = Text(d["kind"]) != "unsupported" && count >= 2, ["distinct_values"] = count };
+        var valuesForDevice = groups.Values.MaxBy(values => values.Count)?.Order().ToArray() ?? [];
+        return new() { ["verified"] = Text(d["kind"]) != "unsupported" && valuesForDevice.Length >= 2,
+            ["distinct_values"] = valuesForDevice.Length, ["matched_values"] = new JsonArray(valuesForDevice.Select(v => (JsonNode?)JsonValue.Create(v)).ToArray()) };
     }
     public static JsonObject Observe(JsonObject d, JsonObject result, int expected, string? storage = null)
     {
         if (expected is < 0 or > 100) throw new InvalidDataException("对照电量须为 0–100 整数");
         string fp = Fingerprint(d), path = Path.Combine(storage ?? Storage, "verification", fp + ".json");
+        Save(Path.Combine(storage ?? Storage, "saved", fp + ".json"), d);
         var receipt = File.Exists(path) ? Load(path) : new JsonObject { ["fingerprint"] = fp, ["observations"] = new JsonArray() };
         var observations = receipt["observations"] as JsonArray ?? new(); while (observations.Count >= 20) observations.RemoveAt(0);
         observations.Add(new JsonObject { ["expected"] = expected, ["observed"] = result["percent"]!.DeepClone(), ["matched"] = expected == result["percent"]!.GetValue<int>(), ["device_key"] = result["device_key"]!.DeepClone(), ["firmware"] = result["firmware"]!.DeepClone(), ["report_hash"] = result["report_hash"]!.DeepClone(), ["time"] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() / 1000.0 });
@@ -122,7 +134,7 @@ static class NativeAdapters
         if (!File.Exists(path) && Directory.Exists(folder) && Directory.GetFiles(folder, "*.json").Length >= 4) throw new InvalidDataException("最多启用四个扩展适配"); Save(path, d);
     }
     public static void Disable(JsonObject d, string? storage = null) => File.Delete(Path.Combine(storage ?? Storage, "enabled", Fingerprint(d) + ".json"));
-    public static async Task<ScanResult> ScanInstalled(CancellationToken token)
+    public static async Task<ScanResult> ScanInstalled(CancellationToken token, string? targetId = null)
     {
         var result = new ScanResult(); string folder = Path.Combine(Storage, "enabled"); if (!Directory.Exists(folder)) return result;
         foreach (var path in Directory.GetFiles(folder, "*.json").Order(StringComparer.Ordinal).Take(4))
@@ -130,7 +142,9 @@ static class NativeAdapters
             try
             {
                 var d = Validate(Load(path)); if (!Status(d)["verified"]!.GetValue<bool>()) throw new InvalidDataException("适配验证记录缺失");
-                var read = await NativeProcess.Json(new[] { "--adapter-read", path }, TimeSpan.FromSeconds(2.5), token);
+                if (targetId != null && !targetId.StartsWith("extension:" + Fingerprint(d)[..12] + ":", StringComparison.Ordinal)) continue;
+                var args = targetId == null ? new[] { "--adapter-read", path } : new[] { "--adapter-read", path, targetId };
+                var read = await NativeProcess.Json(args, TimeSpan.FromSeconds(2.5), token);
                 if (read.TryGetProperty("error", out var error)) throw new IOException(error.GetString());
                 result.devices.Add(read.Deserialize<Reading>()!);
             }
@@ -142,27 +156,70 @@ static class NativeAdapters
 
 static class NativeProcess
 {
+    const int OutputLimit = 2_000_000;
+    // Minimal process surface so failure paths (timeout, exit code, malformed or
+    // oversized output, cancellation) can be exercised offline without spawning
+    // real helpers or touching hardware.
+    internal interface IComponentProcess : IDisposable
+    {
+        TextReader Output { get; }
+        TextReader Error { get; }
+        Task WaitForExitAsync(CancellationToken cancellationToken);
+        int ExitCode { get; }
+        void Kill();
+    }
     public static async Task<JsonElement> Json(IEnumerable<string> args, TimeSpan timeout, CancellationToken cancellationToken, Action<Process?>? track = null)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         var start = new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, "BatteryPet.exe")) { WorkingDirectory = AppContext.BaseDirectory, UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true, StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8 };
         foreach (var arg in args) start.ArgumentList.Add(arg);
-        using var process = new Process { StartInfo = start }; using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken); deadline.CancelAfter(timeout);
-        try
+        using var process = new Process { StartInfo = start };
+        process.Start(); track?.Invoke(process);
+        try { return await Read(new Component(process), timeout, cancellationToken); }
+        finally { track?.Invoke(null); }
+    }
+    internal static async Task<JsonElement> Read(IComponentProcess component, TimeSpan timeout, CancellationToken cancellationToken)
+    {
+        using (component)
+        using (var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
         {
-            process.Start(); track?.Invoke(process);
-            using var stop = deadline.Token.Register(() => { try { if (!process.HasExited) process.Kill(true); } catch { } });
-            async Task<string> Bounded(StreamReader reader)
+            deadline.CancelAfter(timeout);
+            using var stop = deadline.Token.Register(() => { try { component.Kill(); } catch { } });
+            async Task<string> Bounded(TextReader reader)
             {
                 var text = new StringBuilder(); var buffer = new char[4096]; int count;
-                while ((count = await reader.ReadAsync(buffer)) > 0) { if (text.Length + count > 2_000_000) { try { process.Kill(true); } catch { } throw new InvalidDataException("组件结果超过限制"); } text.Append(buffer, 0, count); } return text.ToString();
+                while ((count = await reader.ReadAsync(buffer.AsMemory(0, buffer.Length))) > 0)
+                {
+                    if (text.Length + count > OutputLimit) { try { component.Kill(); } catch { } throw new InvalidDataException("组件结果超过限制"); }
+                    text.Append(buffer, 0, count);
+                }
+                return text.ToString();
             }
-            var output = Bounded(process.StandardOutput); var errors = Bounded(process.StandardError);
-            try { await process.WaitForExitAsync(deadline.Token); }
-            catch (OperationCanceledException) { try { process.Kill(true); } catch { } await process.WaitForExitAsync(); await Task.WhenAll(output, errors); cancellationToken.ThrowIfCancellationRequested(); throw new TimeoutException("读取组件超时，未启用新适配"); }
+            var output = Bounded(component.Output); var errors = Bounded(component.Error);
+            try { await component.WaitForExitAsync(deadline.Token); }
+            catch (OperationCanceledException)
+            {
+                try { component.Kill(); } catch { }
+                // Exit and pipe drain are bounded: a helper that ignores Kill must not hang shutdown.
+                try { await component.WaitForExitAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(2)); } catch (TimeoutException) { }
+                try { await Task.WhenAll(output, errors).WaitAsync(TimeSpan.FromSeconds(2)); } catch (TimeoutException) { }
+                cancellationToken.ThrowIfCancellationRequested();
+                throw new TimeoutException("读取组件超时，未启用新适配");
+            }
             string data = await output, error = await errors;
-            if (process.ExitCode != 0) throw new IOException("读取组件退出：" + process.ExitCode + " " + error[..Math.Min(error.Length, 200)]);
+            if (component.ExitCode != 0) throw new IOException("读取组件退出：" + component.ExitCode + " " + error[..Math.Min(error.Length, 200)]);
             using var document = JsonDocument.Parse(data); return document.RootElement.Clone();
         }
-        finally { track?.Invoke(null); }
+    }
+    internal sealed class Component : IComponentProcess
+    {
+        readonly Process process;
+        public Component(Process process) => this.process = process;
+        public TextReader Output => process.StandardOutput;
+        public TextReader Error => process.StandardError;
+        public Task WaitForExitAsync(CancellationToken cancellationToken) => process.WaitForExitAsync(cancellationToken);
+        public int ExitCode => process.ExitCode;
+        public void Kill() { if (!process.HasExited) process.Kill(true); }
+        public void Dispose() { }
     }
 }

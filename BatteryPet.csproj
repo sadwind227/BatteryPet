@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net8.0-windows</TargetFramework>
@@ -7,7 +7,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <AssemblyName>BatteryPet</AssemblyName>
-    <Version>0.7.0-dev</Version>
+    <Version>0.9.0</Version>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <Authors>sadwind227</Authors>
     <Copyright>Copyright (c) 2026 sadwind227</Copyright>
@@ -15,11 +15,15 @@
     <DefaultItemExcludes>$(DefaultItemExcludes);上传准备/**;发布版/**;build/**;artifacts/**</DefaultItemExcludes>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="BatteryEngine/Devices/catalog.json" LogicalName="BatteryPet.HidCatalog" />
+    <EmbeddedResource Include="LICENSE" LogicalName="BatteryPet.License" />
+    <EmbeddedResource Include="THIRD_PARTY_NOTICES.md" LogicalName="BatteryPet.Notices" />
     <EmbeddedResource Include="CHANGELOG.md" LogicalName="BatteryPet.Changelog" />
     <Compile Remove="scripts/installer/**/*.cs" />
     <EmbeddedResource Include="MigrationFixtures.json" LogicalName="BatteryPet.MigrationFixtures.json" />
     <EmbeddedResource Include="AdapterSchema.json" LogicalName="BatteryPet.AdapterSchema.json" />
     <EmbeddedResource Include="AdapterTask.txt" LogicalName="BatteryPet.AdapterTask.txt" />
+    <None Update="docs/DEVICE_ADAPTATION.zh-CN.md" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <None Update="Examples/**/*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <None Update="licenses/**/*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>

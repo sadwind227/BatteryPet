@@ -1,6 +1,6 @@
-﻿# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: MIT
 # Copyright (c) 2026 sadwind227
-param([string]$Version = '0.7.0-dev')
+param([string]$Version = '0.9.0')
 $ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path $PSScriptRoot -Parent
 $configPath = Join-Path $PSScriptRoot 'release-files.json'

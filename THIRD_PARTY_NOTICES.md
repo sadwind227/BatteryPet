@@ -1,12 +1,28 @@
-﻿# Licenses and third-party notices / 许可与第三方声明
+# Licenses and third-party notices / 许可与第三方声明
 
 BatteryPet application source uses [MIT](LICENSE). Third-party notices and sample-image terms remain separate.
 
 BatteryPet 程序源码采用 MIT；第三方声明和素材授权单独保留。
 
+Copyright © 2026 sadwind227（清风）
+
+## 致谢 / Acknowledgements
+
+感谢参与实机测试、反馈设备兼容性问题、提供电量对照记录和完善文档的用户与贡献者。感谢以下开源项目的维护者和社区公开协议研究与实现细节。
+
+- [OpenRazer](https://github.com/openrazer/openrazer) · 雷蛇电量与充电查询 / Razer battery and charging reports
+- [Solaar](https://github.com/pwr-Solaar/Solaar) · 罗技接收器与 HID++ / Logitech receiver identification and HID++
+- [libratbag](https://github.com/libratbag/libratbag) · 游戏鼠标电量协议 / Gaming mouse battery protocols
+- [OpenRGB](https://gitlab.com/CalcProgrammer1/OpenRGB) · 厂商 HID 接口识别 / Vendor HID interface selection
+- [HIDAPI](https://github.com/libusb/hidapi) · Windows HID 报告传输 / Windows HID report handling
+- [Voltide](https://github.com/sdparklab/Voltide) · ATK、迈从与 ROG 接收器 / ATK, MCHOSE and ROG receivers
+- [FerrisPulse](https://github.com/Ferris-echo/FerrisPulse) · 外设适配与报文核对 / Peripheral support and report comparison
+
+以上项目为研究参考，各项目保留各自的版权和许可。感谢 Microsoft 与 .NET 社区提供运行环境。随包组件和示例图片的授权范围见下文。
+
 ## Windows executable host
 
-BatteryPet 0.7.0-dev bundles official Microsoft .NETCore and WindowsDesktop runtime 8.0.27 assets for self-contained Windows x64 deployment. It includes no Python interpreter or Python application scripts. Runtime package-byte hashes are pinned in the release file list.
+BatteryPet 0.9.0 bundles official Microsoft .NETCore and WindowsDesktop runtime 8.0.27 assets for self-contained Windows x64 deployment. It includes no Python interpreter or Python application scripts. Runtime package-byte hashes are pinned in the release file list.
 
 微软运行库独立保留自身授权；coreclr.dll、部分 WPF 原生库与 D3DCompiler 的许可并非 BatteryPet 的 MIT。完整来源、许可证映射及第三方声明见 [运行库说明](licenses/dotnet/README.md)。程序源码仍采用根目录 MIT；系统 DLL 和字体通过系统 API 使用，不从 Windows 系统目录复制。
 
@@ -27,7 +43,6 @@ The current `hid_win.py` was reimplemented for BatteryPet from the documented Wi
 Bluetooth discovery, Windows properties and standard BLE reads in v0.5.0 are also implemented through system APIs without third-party Bluetooth code or packages. API references and compatibility-property limits are recorded in [Bluetooth notes](docs/BLUETOOTH.zh-CN.md).
 
 - API references: [Finding and Opening a HID Collection](https://learn.microsoft.com/en-us/windows-hardware/drivers/hid/finding-and-opening-a-hid-collection), [HID API](https://learn.microsoft.com/en-us/windows-hardware/drivers/hid/hid-api).
-- [FerrisPulse](https://github.com/Ferris-echo/FerrisPulse) was a research reference. Its unused decoder is excluded from this version.
 - [EZ2.4G](https://github.com/Ap0LoG1zE/EZ2.4G) and [INCOTT Driver](https://github.com/oexi/incott-driver-desktop) were research references; their application code is not included.
 - [DeepSeek Balance Whale Widget](https://github.com/MeteorNOX/DeepSeek-Balance-Whale-Widget) and [Coopanion](https://github.com/Pal-AI-Lab/Coopanion) informed interaction research; their artwork, audio and application source are not included.
 

@@ -25,6 +25,19 @@ static class AdaptationChecks
             results.Add("PASS · 桌面程序完整调用链可导出独立任务包，原工作区规则保持原样");
             File.WriteAllText(Path.Combine(root, "一行命令示例.txt"), exported.GetProperty("command").GetString());
             results.Add("INFO · 已生成命令示例，但未执行真实 agent、未消耗模型额度");
+            using var fixture = typeof(AdaptationChecks).Assembly.GetManifestResourceStream("BatteryPet.MigrationFixtures.json")!;
+            using var document = System.Text.Json.JsonDocument.Parse(fixture);
+            string file = Path.Combine(root, "fixture-candidate.json");
+            File.WriteAllText(file, document.RootElement[0].GetProperty("adapter").GetRawText());
+            var info = AdaptationTool.Run(["check", "--adapter", file]).GetAwaiter().GetResult();
+            if (info.GetProperty("target").GetString() != "1234:5678" || !info.TryGetProperty("matched_values", out _))
+                throw new Exception("候选设备或对照记录缺失");
+            results.Add("PASS · 候选导入返回目标设备和验证进度");
+            bool refused = false;
+            try { AdaptationTool.Run(["probe", "--adapter", file, "--fingerprint", "different"]).GetAwaiter().GetResult(); }
+            catch (IOException ex) when (ex.Message.Contains("重新导入")) { refused = true; }
+            if (!refused) throw new Exception("未拒绝已变更候选");
+            results.Add("PASS · 候选指纹变化后在访问设备前拒绝试读");
             int apps = ProgramDiscovery.Discover().Count;
             results.Add($"INFO · 客户端安装信息枚举完成，{apps} 项；未运行任何厂商程序");
         }

@@ -1,4 +1,4 @@
-﻿// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MIT
 // Copyright (c) 2026 sadwind227
 using System.Drawing.Imaging;
 using System.Text.Json;
@@ -15,7 +15,9 @@ static class UiChecks
         void Require(bool condition, string label) { if (!condition) throw new Exception(label); checks.Add(label); }
         try
         {
+            ReleaseUpdateChecks.Run(folder, Require);
             checks.AddRange(NativeChecks.Run(folder));
+            checks.AddRange(ProcessChecks.Run());
             checks.AddRange(BluetoothChecks.Run());
             checks.AddRange(EdgeChecks.Run(folder));
             var gesture = new PetInteraction();
@@ -171,6 +173,11 @@ static class UiChecks
                 form.DrawToBitmap(bitmap, new Rectangle(Point.Empty, bitmap.Size)); bitmap.Save(Path.Combine(folder, "启动与素材.png"), ImageFormat.Png);
             }
             var resourcePage = controls.OfType<SettingsPage>().Single();
+            var automatic = controls.OfType<CheckBox>().Single(c => c.Text == "自动下载安装包，手动安装");
+            var checkUpdates = controls.OfType<CheckBox>().Single(c => c.Text == "启动时及每 6 小时检查更新");
+            automatic.Checked = true; checkUpdates.Checked = false;
+            Require(!automatic.Enabled && !prefs.CheckUpdates && prefs.DownloadUpdates, "暂停自动检查时禁用下载开关并记住选择");
+            checkUpdates.Checked = true; automatic.Checked = false;
             var refreshSeconds = Descendants(resourcePage).OfType<NumericUpDown>().Single();
             Require(!refreshSeconds.Parent!.Controls.OfType<Label>().Any(label => label.Bounds.IntersectsWith(refreshSeconds.Bounds)), "刷新间隔数字输入框不被文字标签遮挡");
             refreshSeconds.Value = 120;
@@ -194,8 +201,64 @@ static class UiChecks
             }
             var adaptation = controls.OfType<AdaptationPage>().Single();
             Require(adaptation.Visible, "设备适配页可从主导航打开");
+            var progress = Descendants(adaptation).OfType<Label>().Single(l => l.Name == "adaptationProgress");
+            Require(progress.Text.Contains("第 1/5 步") && progress.Text.Contains("▶") && progress.Text.Contains("启用适配"), "适配页显示 1–5 步操作进度并标出当前步骤");
+            var next = Descendants(adaptation).OfType<Label>().Single(l => l.Name == "adaptationNextStep");
+            Require(next.Text.StartsWith("下一步：") && next.Text.Length > 6, "适配页显示下一步操作提示");
+            Require(Descendants(adaptation).OfType<Button>().Any(b => b.Text == "打开适配说明文档") && Descendants(adaptation).OfType<Button>().Any(b => b.Text == "清空本页"), "适配页提供说明文档入口与清空本页");
             Require(controls.OfType<Button>().Single(b => b.Text == "选择程序…").Parent != controls.OfType<Button>().Single(b => b.Text == "分析所选程序").Parent, "选择位置与分析操作分行呈现");
             Require(controls.OfType<Button>().Any(b => b.Text == "分析所选程序") && controls.OfType<Button>().Any(b => b.Text == "导出适配任务"), "适配页提供程序分析与 agent 任务导出入口");
+            Button WizardButton(string label) => Descendants(adaptation).OfType<Button>().Single(b => b.Text == label);
+            void CaptureWizard(string file)
+            {
+                Application.DoEvents();
+                using var image = new Bitmap(form.Width, form.Height);
+                form.DrawToBitmap(image, new Rectangle(Point.Empty,image.Size));
+                image.Save(Path.Combine(folder,file + ".png"), ImageFormat.Png);
+            }
+            JsonElement Analysis(bool found) => JsonSerializer.SerializeToElement(new {
+                devices = new[] { new { vid="1234", pid="5678", name="示例鼠标" } }, scanned_files=1, device_error="",
+                warnings = Array.Empty<string>(), summary="未找到线索", evidence = found ?
+                    new[] { new { source_id="ev-1", file="demo.js", line=2, excerpt="示例电量字段" } } : []
+            });
+            JsonElement Candidate(string kind, int n, bool active = false, string id = "1234:5678") => JsonSerializer.SerializeToElement(new {
+                target=id, name="示例鼠标", fingerprint="fixture", kind, enabled=active, verified=n>=2,
+                distinct_values=n, matched_values=new[]{81,79}.Take(n), message="当前设备需要额外查询命令"
+            });
+            Require(!WizardButton("启用已验证适配").Visible && WizardButton("导入候选…").Visible, "首屏直接导入候选，隐藏后续操作");
+            adaptation.PresentAnalysis(Analysis(false));
+            Require(!WizardButton("选择目标设备").Enabled && next.Text.Contains("重新分析"), "无证据时引导换目录，不导出无效任务");
+            adaptation.PresentAnalysis(Analysis(true));
+            WizardButton("选择目标设备").PerformClick();
+            var targetBox = Descendants(adaptation).OfType<TextBox>().Single(t => t.PlaceholderText=="VID:PID");
+            Require(targetBox.Visible && targetBox.TextLength==0 && !WizardButton("导出适配任务").Enabled, "无默认设备，未确认目标时不能导出");
+            targetBox.Text = "1234:5678";
+            CaptureWizard("适配任务");
+            bool mismatch = false;
+            try { adaptation.PresentCandidate("candidate.json",Candidate("hid_input",0,id:"AAAA:5555")); }
+            catch (InvalidDataException) { mismatch = true; }
+            Require(mismatch && targetBox.Visible, "目标不符保留原步骤");
+            adaptation.PresentCandidate("candidate.json",Candidate("unsupported",0));
+            Require(!WizardButton("只读试读").Enabled && !WizardButton("启用已验证适配").Enabled, "不支持的候选不能试读或启用");
+            adaptation.PresentCandidate("candidate.json",Candidate("hid_feature",0));
+            var reference = Descendants(adaptation).OfType<TextBox>().Single(t=>t.Name=="referencePercent");
+            var record = WizardButton("试读并记录对照");
+            Require(reference.TextLength==0 && !record.Enabled && next.Text.Contains("首次"), "首次验证不预填电量");
+            reference.Text="101"; Require(!record.Enabled, "拒绝越界对照电量");
+            reference.Text="0"; Require(record.Enabled, "允许明确填写零电量");
+            adaptation.PresentCandidate("candidate.json",Candidate("hid_feature",1));
+            Require(next.Text.Contains("第二次") && !record.Enabled && !WizardButton("启用已验证适配").Enabled, "恢复第一条对照后等待新数值");
+            CaptureWizard("适配验证");
+            Require(AdaptationPage.CompareResult(20,null,0,0).Contains("未记录") &&
+                AdaptationPage.CompareResult(20,30,0,0).Contains("不一致") &&
+                AdaptationPage.CompareResult(20,20,1,1).Contains("重复"), "区分仅试读、对照失败和重复值");
+            adaptation.PresentCandidate("candidate.json",Candidate("hid_feature",2));
+            Require(WizardButton("启用已验证适配").Enabled && !WizardButton("禁用此扩展").Enabled, "两次不同对照解锁启用");
+            adaptation.PresentCandidate("candidate.json",Candidate("hid_feature",2,true));
+            Require(!WizardButton("启用已验证适配").Enabled && WizardButton("禁用此扩展").Enabled, "已启用扩展仅允许禁用");
+            WizardButton("清空本页").PerformClick();
+            Require(progress.Text.Contains("第 1/5 步") && targetBox.TextLength==0 && !record.Enabled, "清空恢复首屏且不沿用目标");
+
             string sample = Path.Combine(AppContext.BaseDirectory, "Examples", "CustomPet", "batterypet-pet.png");
             Require(!File.Exists(sample) || File.Exists(Path.Combine(Path.GetDirectoryName(sample)!, "SOURCE.md")), "可选示例角色存在时须随附来源说明");
             if (!File.Exists(sample))
@@ -209,9 +272,23 @@ static class UiChecks
             controls.OfType<Button>().Single(b => b.Text == "关于与版本").PerformClick(); Application.DoEvents();
             var about = Descendants(form).OfType<AboutPage>().Single();
             var directory = Descendants(about).OfType<ComboBox>().Single();
-            Require(about.Visible && directory.Items.Count == 14, "关于页列出从 0.1.0 到当前的 14 个历史版本");
+            Require(about.Visible && directory.Items.Count == 17, "关于页列出从 0.1.0 到当前的 17 个历史版本");
+            var github = Descendants(about).OfType<LinkLabel>().Single(l => l.Name == "githubLink");
+            Require(github.Text.Contains("https://github.com/sadwind227/BatteryPet") && github.LinkArea.Length > 0 && about.Visible, "关于页显示可点击的 GitHub 项目地址");
             directory.SelectedIndex = directory.Items.Count - 1;
             Require(Descendants(about).OfType<RichTextBox>().Single().Text.Contains("G502"), "选择早期版本显示对应更新记录");
+            var detailsBox = Descendants(about).OfType<RichTextBox>().Single();
+            void Section(string title) { Descendants(about).OfType<Button>().Single(b => b.Text == title).PerformClick(); Application.DoEvents(); }
+            Require(Descendants(about).Any(c => c.Name == "copyright" && c.Text.Contains("2026 sadwind227")), "版权信息与项目署名一致");
+            Section("项目致谢");
+            Require(!directory.Visible && detailsBox.Text.Contains("Voltide") && detailsBox.Text.Contains("FerrisPulse"), "致谢页列出设备协议参考项目");
+            CaptureWizard("项目致谢");
+            Section("MIT 许可证");
+            Require(detailsBox.Text.Contains("Permission is hereby granted") && detailsBox.Text.Contains("2026 sadwind227"), "离线显示 MIT 原文与署名");
+            Section("第三方声明");
+            Require(detailsBox.Text.Contains("示例") && detailsBox.Text.Contains("OpenRazer") && detailsBox.Text.Contains(".NET"), "第三方声明涵盖素材、协议参考和运行库");
+            Section("版本记录");
+            Require(directory.Visible && detailsBox.Text.Contains("G502"), "返回版本记录保留所选版本");
             directory.SelectedIndex = 0;
             using (var bitmap = new Bitmap(form.Width, form.Height))
             {

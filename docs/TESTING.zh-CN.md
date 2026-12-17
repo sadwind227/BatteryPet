@@ -1,4 +1,33 @@
-﻿# 0.7.0-dev 验证说明
+# v0.8.1 验证说明
+
+## 当前状态
+
+### v0.8.1 发布构建与离线检查（2026-11-03）
+
+- `dotnet build -c Release`：0 警告、0 错误。
+- `--ui-check`：退出码 0，报告 **255 项 PASS、0 FAIL**，新增刷新串行/退出取消、状态时间、提醒边界、辅助进程（含蓝牙）失败用例。
+- `--adapt-check`：2 项 PASS、0 FAIL，桌面程序→`--adapter-tool` 子进程完整调用链通过。
+- `python -m unittest test_provider.py test_adaptation.py`：23 项旧实现对照测试通过。
+- 只读冒烟（同一次构建，不写系统）：`--hid-scan` 两次读取 G502 X LIGHTSPEED 96%；`--bluetooth-scan` 发现 10 个设备、返回 5 项 Windows 报告值（`fresh=false`），一个设备 BLE 直读报 `0x80070001`。
+- 自包含核对：限制 PATH、清空 DOTNET_ROOT 后 `--runtime-info` 报告 `selfContained=true`，运行库路径指向发布目录；`--ui-check` 与 `--adapt-check` 在该副本中通过。
+- 安装器自检：隔离目录安装、备份、自选中文/空格路径与并行版本升级检查通过，未修改真实用户数据或注册表。
+- 以上属于 v0.8.1 发布构建的离线检查与基础只读冒烟，不代表充电、拔插、休眠等系统实机验证。
+
+### 历史归档 v0.7.0-dev 报告（历史记录）
+
+以下为 0.7.0-dev 历史报告，仅作对照：
+
+- APPLICATION_CHECKS.txt：192 项 PASS，无 FAIL；包含原生迁移与界面检查。
+- ADAPTATION_CHECKS.txt：合成资源分析与任务包导出通过，未调用真实模型；客户端列表枚举不等于真实设备电量验证。
+- RUNTIME_CHECKS.json：python=false、selfContained=true，运行库路径为当时的检查副本。
+- INSTALLER_CHECKS.txt：隔离安装升级、路径、负载提取与备份检查通过，未修改真实用户设置或注册表。
+- 23 项 Python 测试是旧实现对照用途，不是新版运行时依赖。
+- 新 C# 后端已在 0.8.0/0.8.1 构建中完成基础只读冒烟；旧 Python 成功读取结果仅保留为历史记录。
+
+v0.8.1 的报告（APPLICATION_CHECKS.txt、ADAPTATION_CHECKS.txt、RUNTIME_CHECKS.json、INSTALLER_CHECKS.txt、RELEASE_AUDIT.json）在 02-用户Release/v0.8.1；v0.7.0-dev 原件保留在 02-用户Release/v0.7.0-dev，不改变其字节或校验值。后续结果须记录执行版本、日期和报告位置，不只累计 PASS 数量。
+
+可靠性操作与后续验收见[操作手册](RELIABILITY_OPERATIONS.zh-CN.md)；R1–R4 的状态见[改进清单](RELIABILITY_IMPROVEMENTS.zh-CN.md)，接口和测试设计见[工程方案](RELIABILITY_ENGINEERING.zh-CN.md)。源码检查结果与归档包报告分开记录，不能互相替代。
+
 
 原生后端检查覆盖旧 Python 指纹兼容、严格 JSON 校验、0%/非法报告、同设备与固件的两种电量验证、适配启停、ASAR 与脚本分析、凭据遮盖、独立任务包和候选过滤。后续打包会清空 PATH 中的 Python/.NET 路径并指向空 DOTNET_ROOT，运行发布 EXE 的界面与适配全链路检查，检查 RuntimeDirectory 确实为程序本身目录。该测试不等于在未装运行环境的新系统上完成了完整外设实测。
 

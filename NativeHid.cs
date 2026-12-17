@@ -1,4 +1,4 @@
-﻿// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MIT
 // Copyright (c) 2026 sadwind227
 using System.ComponentModel;
 using System.Diagnostics;
@@ -17,7 +17,18 @@ sealed record HidInterface(string Path, int Vid, int Pid, int Version, int Usage
 }
 
 // Native Windows APIs; migrated from BatteryPet's own MIT transport. No kernel driver.
-sealed class NativeHid : IDisposable
+interface ILogitechTransport : IDisposable
+{
+    byte[]? Read(int timeout = 100);
+    void Write(byte[] report);
+}
+interface IAdapterTransport : IDisposable
+{
+    byte[]? Read(int timeout = 100);
+    byte[] Feature(int id, int length);
+}
+
+sealed partial class NativeHid : IHidSession, ILogitechTransport, IAdapterTransport
 {
     readonly SafeFileHandle handle;
     public readonly Caps Capabilities;
@@ -147,43 +158,81 @@ sealed class NativeHid : IDisposable
 
 static class NativeLogitech
 {
+    static int requestSequence = RandomNumberGenerator.GetInt32(1, 16);
     public static string Hash(string text) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text))).ToLowerInvariant();
+    internal static bool IsTarget(string identity, int slot, string? targetId) => targetId == null || targetId == Hash(identity)[..16] + ":" + slot;
     internal static byte[] Packet(int slot, int feature, int function, params byte[] parameters)
     {
         var packet = new byte[20]; packet[0] = 0x11; packet[1] = (byte)slot; packet[2] = (byte)feature; packet[3] = (byte)((function << 4) | 0x0D); parameters.CopyTo(packet, 4); return packet;
     }
-    internal static bool Matches(byte[] reply, byte[] request) => reply.Length >= 4 && reply[0] == 0x11 && reply[1] == request[1] && reply[2] == request[2] && reply[3] == request[3];
-    static byte[]? Call(NativeHid dev, int slot, int feature, int function, params byte[] parameters)
+    internal static bool Matches(byte[] reply, byte[] request) => reply.Length == 20 && request.Length >= 4 && reply[0] == 0x11 && reply[1] == request[1] && reply[2] == request[2] && reply[3] == request[3];
+    internal static bool MatchesError(byte[] reply, byte[] request) => request.Length >= 4 && reply.Length >= 7 &&
+        ((reply[0] == 0x10 && reply.Length >= 7) || (reply[0] == 0x11 && reply.Length == 20)) && reply[1] == request[1] &&
+        (reply[2] == 0x8F || reply[2] == 0xFF) && reply[3] == request[2] && reply[4] == request[3];
+    internal static byte[]? Call(ILogitechTransport dev, int slot, int feature, int function, params byte[] parameters)
     {
         for (int i = 0; i < 8 && dev.Read(5) != null; i++) { }
-        var packet = Packet(slot, feature, function, parameters); dev.Write(packet); var timer = Stopwatch.StartNew();
+        var packet = Packet(slot, feature, function, parameters);
+        // Zero is reserved for notifications. Do not reuse one ID for every root lookup:
+        // root replies do not echo the requested feature, so late replies can alias.
+        packet[3] = (byte)((function << 4) | (1 + (Interlocked.Increment(ref requestSequence) & int.MaxValue) % 15));
+        dev.Write(packet); var timer = Stopwatch.StartNew();
         while (timer.ElapsedMilliseconds < 800)
         {
             var reply = dev.Read(); if (reply == null || reply.Length < 4) continue;
             if (Matches(reply, packet)) return reply[4..];
-            if (reply[1] == slot && reply[2] is 0x8F or 0xFF) return null;
+            if (MatchesError(reply, packet)) throw new IOException($"HID++ 查询失败：错误代码 0x{reply[5]:X2}");
         }
         return null;
     }
-    static int Feature(NativeHid dev, int slot, int id) => Call(dev, slot, 0, 0, (byte)(id >> 8), (byte)id)?.FirstOrDefault() ?? 0;
+    internal static (int percent, bool charging, bool chargeKnown)? ParseBattery(byte[]? payload)
+    {
+        if (payload == null || payload.Length < 3 || payload[0] > 100 || payload[2] is 5 or 6 || (payload[0] == 0 && payload[1] != 0)) return null;
+        return (payload[0], payload[2] is 1 or 2 or 4, payload[2] is 0 or 1 or 2 or 3 or 4);
+    }
+    static int Feature(ILogitechTransport dev, int slot, int id) => Call(dev, slot, 0, 0, (byte)(id >> 8), (byte)id)?.FirstOrDefault() ?? 0;
+    internal static int VerifiedBatteryFeature(ILogitechTransport dev, int slot)
+    {
+        int index = Feature(dev, slot, 0x1004);
+        if (index == 0) return 0;
+        int featureSet = Feature(dev, slot, 0x0001);
+        if (featureSet == 0) throw new IOException("无法核对电量功能编号，请唤醒鼠标后刷新");
+        var identity = Call(dev, slot, featureSet, 1, (byte)index);
+        if (identity == null || identity.Length < 2 || identity[0] != 0x10 || identity[1] != 0x04)
+            throw new IOException("电量功能编号核对失败，已忽略可疑回复，请刷新重试");
+        return index;
+    }
     internal static string MissingMessage(List<HidInterface> interfaces)
     {
-        if (interfaces.Count == 0) return "未发现支持的罗技 C547 接收器";
+        if (interfaces.Count == 0) return "未发现支持的罗技 LIGHTSPEED 接收器";
         if (!interfaces.Any(d => d.UsagePage == 0xFF00 && d.OutputLength == 20))
-            return "发现 C547 接收器，无法访问通信接口：" + string.Join("；", interfaces.Select(d => d.Error).Where(e => e.Length > 0).Distinct());
+            return "发现 LIGHTSPEED 接收器，无法访问通信接口：" + string.Join("；", interfaces.Select(d => d.Error).Where(e => e.Length > 0).Distinct());
         return "鼠标暂未响应，请唤醒鼠标后刷新";
     }
-    public static ScanResult Scan()
+    public static ScanResult Scan(string? targetId = null) => Scan(NativeHid.Enumerate(), targetId, iface => new NativeHid(iface.Path, true));
+    internal static ScanResult Scan(IEnumerable<HidInterface> discovered, string? targetId, Func<HidInterface, ILogitechTransport> open)
     {
-        var interfaces = NativeHid.Enumerate().Where(d => d.Vid == 0x046D && d.Pid == 0xC547).ToList(); var result = new ScanResult();
-        foreach (var iface in interfaces.Where(d => d.UsagePage == 0xFF00 && d.OutputLength == 20))
+        var interfaces = discovered.Where(BatteryEngine.IsLogitech).ToList();
+        var result = new ScanResult();
+        var ports = interfaces.Where(d => BatteryEngine.Catalog[(d.Vid,d.Pid)].Matches(d) && d.InputLength >= 20)
+            .DistinctBy(d => d.Path, StringComparer.OrdinalIgnoreCase).ToList();
+        var repeated = ports.GroupBy(d => d.Identity).Where(g => g.Count() > 1).Select(g => g.Key).ToHashSet();
+        foreach (var port in ports)
         {
+            var iface = repeated.Contains(port.Identity) ? port with { Serial = "", Group = port.Path } : port;
+            if (!IsTarget(iface.Identity, 1, targetId) && !IsTarget(iface.Identity, 2, targetId)) continue;
             try
             {
-                using var dev = new NativeHid(iface.Path, true);
+                using var dev = open(iface);
                 foreach (int slot in new[] { 1, 2 })
                 {
-                    string name = "罗技鼠标"; int nf = Feature(dev, slot, 5);
+                    if (!IsTarget(iface.Identity, slot, targetId)) continue;
+                    string deviceId = Hash(iface.Identity)[..16] + ":" + slot;
+                    result.deviceErrors[deviceId] = "未响应，可能休眠或离线";
+                    try
+                    {
+                    string name = "罗技鼠标"; int nf = 0;
+                    try { nf = Feature(dev, slot, 5); } catch (IOException) { /* Device name is optional. */ }
                     if (nf != 0)
                     {
                         int size = Call(dev, slot, nf, 0)?.FirstOrDefault() ?? 0;
@@ -194,14 +243,17 @@ static class NativeLogitech
                             if (raw.Count == size) name = Encoding.UTF8.GetString(raw.ToArray());
                         }
                     }
-                    int fid = Feature(dev, slot, 0x1004); if (fid == 0) fid = Feature(dev, slot, 0x1004); if (fid == 0) continue;
-                    var reply = Call(dev, slot, fid, 1); if (reply == null || reply.Length < 3 || reply[0] > 100) continue;
-                    result.devices.Add(new() { id = Hash(iface.Identity)[..16] + ":" + slot, name = name, percent = reply[0], charging = reply[2] is 1 or 2, connection = "2.4G", status = "已连接" });
+                    int fid = VerifiedBatteryFeature(dev, slot); if (fid == 0) fid = VerifiedBatteryFeature(dev, slot); if (fid == 0) continue;
+                    var battery = ParseBattery(Call(dev, slot, fid, 1)); if (battery == null) continue;
+                    result.deviceErrors.Remove(deviceId);
+                    result.devices.Add(new() { id = deviceId, name = name, percent = battery.Value.percent, charging = battery.Value.charging, charge_known = battery.Value.chargeKnown, connection = "2.4G", source = "hid", queriedAt = DateTimeOffset.UtcNow, status = "已连接" });
+                    }
+                    catch (IOException ex) { result.deviceErrors[deviceId] = ex.Message; result.message += $"槽位 {slot}：{ex.Message}；"; }
                 }
             }
             catch (Exception ex) { result.message += "接收器访问失败：" + ex.Message + "；"; }
         }
-        result.message = result.devices.Count > 0 ? "电量已更新" : result.message.Length > 0 ? result.message : MissingMessage(interfaces);
+        result.message = result.devices.Count > 0 ? "电量已更新" + (result.message.Length > 0 ? "；" + result.message : "") : result.message.Length > 0 ? result.message : MissingMessage(interfaces);
         return result;
     }
 }

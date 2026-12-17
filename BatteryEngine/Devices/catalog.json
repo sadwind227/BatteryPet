@@ -1,0 +1,10 @@
+[
+ {"protocol":"hidpp","vid":"046D","pids":["C539","C53A","C53D","C53F","C541","C545","C547","C54D"],"page":"FF00","output":20,"model":"Logitech LIGHTSPEED"},
+ {"protocol":"razer255","vid":"1532","pids":["007B"],"feature":91,"model":"Razer Viper Ultimate"},
+ {"protocol":"razer255","vid":"1532","pids":["007A"],"feature":91,"model":"Razer Viper Ultimate","connection":"USB"},
+ {"protocol":"compx","vid":"373B","pids":["1278"],"page":"FF02","input":17,"output":17,"model":"ATK A9 Air"},
+ {"protocol":"compx","vid":"373B","pids":["1031"],"page":"FF02","input":17,"output":17,"model":"ATK F1 Extreme"},
+ {"protocol":"compx","vid":"373B","pids":["101B","11A7","103D"],"page":"FF02","input":17,"output":17,"model":"ATK X1 Ultimate"},
+ {"protocol":"mchose4d","vid":"3837","pids":["1014"],"page":"FF01","usage":1,"pathPart":"&mi_02","input":64,"output":64,"model":"MCHOSE K7 V2 Ultra+","child":"4026"},
+ {"protocol":"omni","vid":"0B05","pids":["1ACE"],"page":"FF02","pathPart":"&mi_02&col01#","input":64,"output":64,"model":"ROG Omni","children":{"1B42":"ROG Azoth Extreme","1A85":"ROG Azoth","1C25":"ROG Azoth X","1AB0":"ROG Scope II 96","1B7A":"ROG Scope II 96 RX","1B06":"ROG Falchion RX LP","1A94":"ROG Harpe Ace Aim Lab Edition","1B65":"ROG Harpe Ace Mini","1B68":"ROG Harpe Ace Extreme","1B69":"ROG Harpe Ace Extreme","1A68":"ROG Keris AimPoint","1A6A":"ROG Keris AimPoint","1B18":"ROG Keris II Ace","1B1A":"ROG Keris II Ace","1C0E":"ROG Keris II Origin","1A72":"ROG Gladius III AimPoint","1AD7":"ROG Impact III"}}
+]

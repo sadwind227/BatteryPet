@@ -51,6 +51,15 @@ static class BluetoothChecks
         });
         Require(partial.devices.Single().percent == 73 && partial.message.Contains("不可用"),
             "Windows 报告与个别蓝牙设备失败不影响其他蓝牙读数");
+        var queried = new List<string>();
+        var targeted = BluetoothBatteryProvider.Scan(new Fake
+        {
+            Reports = { new("a", "A", 40, true), new("b", "B", 70, true) },
+            Endpoints = { new("a", "A", "a"), new("b", "B", "b") },
+            Read = endpoint => { queried.Add(endpoint.Key); return 50; }
+        }, targetId: BluetoothBatteryProvider.Identity("a"));
+        Require(queried.SequenceEqual(new[] { "a" }) && targeted.devices.Count == 1 && targeted.devices[0].id == BluetoothBatteryProvider.Identity("a"),
+            "单设备蓝牙刷新不读取其他设备的电量");
         var failed = Task.FromException<ScanResult>(new IOException("synthetic failure"));
         var good = Task.FromResult(new ScanResult { devices = new() { new() { id = "test", percent = 50 } }, message = "ok" });
         Require(ProviderRunner.Collect(failed, good).GetAwaiter().GetResult().devices.Count == 1 &&
@@ -69,7 +78,7 @@ static class BluetoothChecks
         public List<BluetoothEndpoint> Endpoints = new();
         public Func<BluetoothEndpoint, int?> Read = _ => null;
         public bool FailReports;
-        public IEnumerable<BluetoothReported> WindowsReports() => FailReports ? throw new IOException("synthetic unavailable") : Reports;
+        public IEnumerable<BluetoothReported> WindowsReports(string? targetId = null) => FailReports ? throw new IOException("synthetic unavailable") : Reports.Where(r => targetId == null || BluetoothBatteryProvider.Identity(r.Key) == targetId);
         public IEnumerable<BluetoothEndpoint> BleEndpoints() => Endpoints;
         public int? ReadBle(BluetoothEndpoint endpoint) => Read(endpoint);
     }

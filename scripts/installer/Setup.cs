@@ -1,4 +1,4 @@
-﻿// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MIT
 // Copyright (c) 2026 sadwind227
 using System;
 using System.Diagnostics;
@@ -11,6 +11,7 @@ using Microsoft.Win32;
 
 internal static class Setup
 {
+    static readonly string ReleaseVersion = Assembly.GetExecutingAssembly().GetName().Version.ToString(3);
     const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     const string RunName = "BatteryPet.Desktop";
     static void CopyTree(string source, string target)
@@ -50,7 +51,7 @@ internal static class Setup
         root = Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar);
         string personal = Path.GetFullPath(data).TrimEnd(Path.DirectorySeparatorChar);
         if (root.Equals(personal, StringComparison.OrdinalIgnoreCase) || root.StartsWith(personal + "\\", StringComparison.OrdinalIgnoreCase)) throw new IOException("安装位置不能位于个人数据目录内。");
-        return Path.Combine(root + Path.DirectorySeparatorChar, "0.7.0-dev-" + stamp);
+        return Path.Combine(root + Path.DirectorySeparatorChar, ReleaseVersion + "-" + stamp);
     }
     static string ChooseLocation(string local)
     {
@@ -126,7 +127,7 @@ internal static class Setup
             using (var mutex = new System.Threading.Mutex(true, "BatteryPet.Setup", out first))
             {
                 if (!first) throw new IOException("已有安装程序正在运行。");
-                if (MessageBox.Show("安装或升级电量桌宠 0.7.0-dev（开发预览版）。\n\n保留设备适配、验证记录和个人设置，安装前自动备份。\n已自带 .NET 运行环境，无需安装 Python 或 .NET。\n\n继续前请从托盘菜单退出旧版电量桌宠。", "电量桌宠安装", MessageBoxButtons.OKCancel) != DialogResult.OK) return 0;
+                if (MessageBox.Show("安装或升级电量桌宠 " + ReleaseVersion + "。\n\n保留设备适配、验证记录和个人设置，安装前自动备份。\n已自带 .NET 运行环境，无需安装 Python 或 .NET。\n\n继续前请从托盘菜单退出旧版电量桌宠。", "电量桌宠安装", MessageBoxButtons.OKCancel) != DialogResult.OK) return 0;
                 while (Running()) if (MessageBox.Show("请从托盘菜单退出所有电量桌宠，再点重试。", "程序仍在运行", MessageBoxButtons.RetryCancel) != DialogResult.Retry) return 0;
                 string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
                 string installRoot = ChooseLocation(local);

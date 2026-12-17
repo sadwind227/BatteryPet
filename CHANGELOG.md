@@ -1,4 +1,28 @@
-﻿# v0.7.0-dev — Windows 自包含版 / Self-contained Windows build
+# v0.9.0 — 多品牌适配与更新提醒 / Device support and update checks
+
+- 新增雷蛇 Viper Ultimate、ATK、迈从 K7 V2 Ultra+、ROG Omni 和更多罗技 LIGHTSPEED 接收器的实验支持。覆盖 17 组 VID/PID，另收录 17 个 ROG 配对子设备 PID。
+- 改进 HID++ 请求匹配与电量功能反查，减少延迟回包及无效读数的影响。
+- 设备适配改为五步向导。可直接导入候选、保存对照进度，继续验证或管理已启用的扩展。
+- 启动时及每 6 小时检查 GitHub 更新，可在「启动与素材」关闭。自动下载默认关闭，下载完成校验 SHA-256，由用户手动安装。
+- 关于页增加项目致谢、MIT 许可证和第三方声明。
+
+# v0.8.1 — 引导与发布整理 / Guidance and release cleanup
+
+- 关于与版本页新增可点击的 GitHub 项目地址 https://github.com/sadwind227/BatteryPet；历史版本目录保留。
+- 设备适配页强化操作引导：1–5 步进度与“下一步”提示随操作自动更新；新增“卡住了？常见排查”、适配说明文档入口和“清空本页”。
+- 功能与 v0.8.0 相同：R1–R4 刷新调度、读数状态与时间、低电量提醒、HID++ 关联校验与辅助进程失败处理。
+- 验证：255 项程序内检查、23 项旧实现对照、适配集成与安装器自检通过；实机矩阵仍待验证。未数字签名。
+
+# v0.8.0 — 可靠性改进版 / Reliability release
+
+- 刷新调度：设备托盘点击只查询目标设备，定时与“刷新全部”仍为全量；单工作泵串行执行刷新请求，合并重复请求，全量吸收排队设备，退出时取消排队与在途辅助进程。
+- 读数状态与时间：分开记录查询时间、最后成功读取时间、设备采样时间和错误原因；失败保留旧值并注明原因，不转成 0% 或“已断开”；托盘、面板和桌宠共用同一解释。
+- 低电量提醒：判定抽成统一逻辑，已确认充电时抑制提醒；充电未知、旧值、未知或越界电量不误报；同一低电量区间只提醒一次，达到阈值＋5 后重新布防。
+- 协议与进程：HID++ 错误帧按槽位、功能与软件 ID 关联，无关或长度不符的错误帧不被当作本请求失败；HID、扩展与蓝牙辅助进程的超时、非零退出、非法 JSON、输出超限和取消分别报告，保留已取得的读数。
+- 兼容与授权：保持设备 ID、schema_version=1、旧 Python 适配指纹与验证记录；程序源码继续 MIT，随包微软运行库保留各自授权；未做正式数字签名。
+- 验证：251 项程序内检查、23 项旧实现对照、适配集成与安装器自检通过；只读冒烟两次读取罗技 G502 X LIGHTSPEED 96%，蓝牙辅助进程返回 5 项 Windows 报告值。充电、拔插、休眠恢复、G HUB 共存、多屏与长期运行仍待实机验证。
+
+# v0.7.0-dev — Windows 自包含版 / Self-contained Windows build
 
 - HID++ 采集、HID 通信、适配验证与试读、本地脚本/ASAR 分析、agent 任务导出和执行迁移到 C#。用户不再需要 Python。
 - EXE 安装包和便携 ZIP 自带微软 .NET 8.0.27 运行库，无需另装 .NET；保留独立进程超时隔离。
@@ -41,9 +65,9 @@
 
 # Changelog / 版本记录
 
-These are local development milestones. The current prepared release is **v0.5.0 (Preview)**; preparing files does not publish a GitHub release.
+The following entries are historical records through v0.5.0 (Preview); see the v0.8.1 section above for the current local baseline. Preparing files does not publish a GitHub release.
 
-以下为本地开发里程碑，不代表已发布的 GitHub Release。本次整理 **v0.5.0 预览版**；生成文件不等于已上传发布。
+以下为截至 v0.5.0 的历史记录，不代表当前版本或 GitHub 发布状态；当前本地基线见上方 v0.8.1。生成文件不等于已上传发布。
 
 ## [0.5.0] - 2026-11-02
 

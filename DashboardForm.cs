@@ -1,4 +1,4 @@
-﻿// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MIT
 // Copyright (c) 2026 sadwind227
 using System.Drawing.Drawing2D;
 
@@ -69,7 +69,7 @@ sealed class SeaButton : Button
     {
         e.Graphics.SmoothingMode = SmoothingMode.AntiAlias; e.Graphics.Clear(Parent?.BackColor ?? Ui.Background);
         using var path = Ui.Round(new RectangleF(0, 0, Width - 1, Height - 1), 10);
-        using var brush = new SolidBrush(Primary ? (hover ? Ui.AccentDark : Ui.Accent) : (hover ? Ui.Line : Ui.Soft));
+        using var brush = new SolidBrush(!Enabled ? Ui.Line : Primary ? (hover ? Ui.AccentDark : Ui.Accent) : (hover ? Ui.Line : Ui.Soft));
         e.Graphics.FillPath(brush, path);
         TextRenderer.DrawText(e.Graphics, Text, Font, ClientRectangle, Enabled ? (Primary ? Color.White : Ui.AccentDark) : Ui.Muted, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
         if (Focused) ControlPaint.DrawFocusRectangle(e.Graphics, Rectangle.Inflate(ClientRectangle, -5, -5));
@@ -94,7 +94,7 @@ sealed class SeaSwitch : CheckBox
     }
 }
 
-sealed record DeviceView(string Id, string Name, int? Percent, bool Fresh, bool Charging, DateTime Updated, bool Focused, DeviceSettings Settings, string Connection = "2.4G", string Detail = "");
+sealed record DeviceView(string Id, string Name, int? Percent, bool Fresh, bool Charging, DateTime Updated, bool Focused, DeviceSettings Settings, string Connection = "2.4G", string Detail = "", string TimeText = "");
 
 static class DeviceListPolicy
 {
@@ -174,7 +174,7 @@ sealed class DeviceCard : RoundedPanel
         }
         DropTarget(this);
         show.CheckedChanged += (_, _) => { if (!syncing) { model.Settings.Show = show.Checked; changed(model.Id, false); } };
-        notify.CheckedChanged += (_, _) => { if (!syncing) { model.Settings.Notify = notify.Checked; changed(model.Id, false); } };
+        notify.CheckedChanged += (_, _) => { if (!syncing) { model.Settings.Notify = notify.Checked; changed(model.Id, notify.Checked); } };
         threshold.ValueChanged += (_, _) => { if (!syncing) { model.Settings.Threshold = (int)threshold.Value; changed(model.Id, true); Invalidate(); } };
         style.SelectedIndexChanged += (_, _) => { if (!syncing) { model.Settings.Style = style.Text; changed(model.Id, false); } };
         focus.Click += (_, _) => focusDevice(model.Id);
@@ -202,13 +202,12 @@ sealed class DeviceCard : RoundedPanel
         float width = Width / s - 310;
         using var title = Ui.DrawFont(12, FontStyle.Bold); using var small = Ui.DrawFont(8.5f); using var number = Ui.DrawFont(35, FontStyle.Bold);
         Ui.Text(g, model.Name, title, Ui.Ink, new(24, 20, width - 8, 28));
-        string state = model.Fresh ? (model.Charging ? "充电中" : model.Detail.Length > 0 ? model.Detail : "已连接") :
-            model.Detail.StartsWith("Windows 报告") ? "Windows 报告值 · 未确认在线" : "暂未响应 · 保留上次读数";
+        string state = model.Detail.Length > 0 ? model.Detail : model.Fresh ? (model.Charging ? "充电中" : "已连接") : "读取失败 · 保留上次读数";
         Ui.Text(g, $"{(model.Fresh ? "●" : "○")}  {model.Connection} · {state}", small, model.Fresh ? Ui.AccentDark : Ui.Muted, new(25, 54, width, 24));
         var color = !model.Fresh ? Ui.Muted : model.Percent < model.Settings.Threshold ? Color.FromArgb(222, 104, 113) : Ui.AccentDark;
         Ui.Text(g, model.Percent.HasValue ? model.Percent + "%" : "—", number, color, new(19, 83, width, 67));
         Ui.Progress(g, new(26, 165, width - 20, 7), model.Percent ?? 0, color);
-        Ui.Text(g, $"{(model.Detail.StartsWith("Windows 报告") ? "检查于" : "更新于")} {model.Updated:HH:mm:ss}", small, Ui.Muted, new(25, 190, width, 25));
+        Ui.Text(g, model.TimeText.Length > 0 ? model.TimeText : $"更新于 {model.Updated:HH:mm:ss}", small, Ui.Muted, new(25, 190, width, 25));
         g.Restore(saved);
     }
 }
@@ -265,7 +264,7 @@ sealed class DashboardForm : Form
     readonly Label listSummary = new() { AutoSize = true, ForeColor = Ui.Muted };
     List<DeviceView> currentDevices = new();
     bool syncing;
-    public DashboardForm(Preferences prefs, Action refresh, Action toggle, Action apply, Action applyRefresh, Action<string> focus, Action<string, bool> changeDevice, Action<bool>? setAutoStart = null, Func<bool>? actualPetVisible = null)
+    public DashboardForm(Preferences prefs, Action refresh, Action toggle, Action apply, Action applyRefresh, Action<string> focus, Action<string, bool> changeDevice, Action<bool>? setAutoStart = null, Func<bool>? actualPetVisible = null, Action? checkRelease = null, Action? updatePreferences = null)
     {
         this.prefs = prefs; this.refresh = refresh; this.toggle = toggle; this.apply = apply; this.focus = focus; this.changeDevice = changeDevice;
         this.actualPetVisible = actualPetVisible;
@@ -306,8 +305,8 @@ sealed class DashboardForm : Form
         devicePage.Controls.Add(listTools);
         empty = new Label { AutoSize = false, Height = 160, ForeColor = Ui.Muted, Padding = new(22), Text = "准备读取设备…" }; devicePage.Controls.Add(empty);
         lookPage = new Panel { Dock = DockStyle.Fill, Visible = false, Padding = new(0, 8, 0, 0) };
-        settingsPage = new SettingsPage(prefs, () => { apply(); SyncAppearance(); }, applyRefresh, setAutoStart) { Visible = false };
-        adaptationPage = new AdaptationPage { Visible = false };
+        settingsPage = new SettingsPage(prefs, () => { apply(); SyncAppearance(); }, applyRefresh, setAutoStart, checkRelease, updatePreferences) { Visible = false };
+        adaptationPage = new AdaptationPage(() => deviceTab.PerformClick(), refresh) { Visible = false };
         host.Controls.Add(aboutPage); host.Controls.Add(devicePage); host.Controls.Add(lookPage); host.Controls.Add(settingsPage); host.Controls.Add(adaptationPage);
         void ResetAbout() { aboutPage.Hide(); aboutTab.Primary = false; aboutTab.Invalidate(); }
         void ResetAdaptTab() { ResetAbout(); adaptationPage.Hide(); adaptTab.Primary = false; adaptTab.Invalidate(); }
@@ -424,20 +423,75 @@ sealed class AboutPage : Panel
     public AboutPage()
     {
         Dock = DockStyle.Fill; BackColor = Ui.Background; Padding = new(0, 8, 0, 0);
-        var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 4, Padding = new(16), BackColor = Ui.Card };
+        var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 6, Padding = new(16), BackColor = Ui.Card };
         layout.ColumnStyles.Add(new(SizeType.Percent, 100));
         layout.RowStyles.Add(new(SizeType.Absolute, 68));
         layout.RowStyles.Add(new(SizeType.Absolute, 34));
+        layout.RowStyles.Add(new(SizeType.Absolute, 30));
+        layout.RowStyles.Add(new(SizeType.Absolute, 50));
         layout.RowStyles.Add(new(SizeType.Absolute, 38));
         layout.RowStyles.Add(new(SizeType.Percent, 100));
         Controls.Add(layout);
         string version = typeof(AboutPage).Assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
             .Cast<System.Reflection.AssemblyInformationalVersionAttribute>().FirstOrDefault()?.InformationalVersion.Split('+')[0] ?? Application.ProductVersion;
         layout.Controls.Add(new Label { Text = $"BatteryPet · 电量桌宠\n开发者：清风    ·    当前版本：v{version}", Dock = DockStyle.Fill, Font = Ui.Font(12, FontStyle.Bold), ForeColor = Ui.Ink }, 0, 0);
-        layout.Controls.Add(new Label { Text = "版本目录 · 历史开发记录不代表已在 GitHub 发布", Dock = DockStyle.Fill, ForeColor = Ui.Muted }, 0, 1);
+        layout.Controls.Add(new Label { Name = "copyright", Text = "Copyright © 2026 sadwind227    ·    BatteryPet 程序源码采用 MIT 许可", Dock = DockStyle.Fill, ForeColor = Ui.Muted }, 0, 1);
+        string repository = ReleaseUpdates.Repository;
+        var github = new LinkLabel
+        {
+            Name = "githubLink",
+            Text = "GitHub 项目地址：" + repository,
+            AutoSize = true,
+            Font = Ui.Font(9),
+            LinkBehavior = LinkBehavior.HoverUnderline,
+            LinkColor = Ui.AccentDark,
+            ActiveLinkColor = Ui.Accent,
+            VisitedLinkColor = Ui.AccentDark,
+            Cursor = Cursors.Hand
+        };
+        github.LinkArea = new LinkArea(github.Text.IndexOf(repository, StringComparison.Ordinal), repository.Length);
+        github.LinkClicked += (_, _) => { try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(repository) { UseShellExecute = true }); } catch { } };
+        layout.Controls.Add(github, 0, 2);
         var versions = new ComboBox { Name = "versionDirectory", DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Fill, Font = Ui.Font(10) };
         var details = new RichTextBox { Name = "versionDetails", Dock = DockStyle.Fill, ReadOnly = true, BorderStyle = BorderStyle.None, BackColor = Ui.Card, ForeColor = Ui.Ink, Font = Ui.Font(10), DetectUrls = false, ScrollBars = RichTextBoxScrollBars.Vertical };
-        layout.Controls.Add(versions, 0, 2); layout.Controls.Add(details, 0, 3);
+        var tabs = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = false, Margin = Padding.Empty };
+        var history = new SeaButton("版本记录", true);
+        var credits = new SeaButton("项目致谢");
+        var license = new SeaButton("MIT 许可证");
+        var notices = new SeaButton("第三方声明");
+        tabs.Controls.AddRange([history, credits, license, notices]);
+        layout.Controls.Add(tabs, 0, 3);
+        var subheading = new Panel { Dock = DockStyle.Fill, Margin = Padding.Empty };
+        subheading.Controls.Add(versions);
+        layout.Controls.Add(subheading, 0, 4);
+        layout.Controls.Add(details, 0, 5);
+        var context = new Label { Dock = DockStyle.Fill, ForeColor = Ui.AccentDark, Font = Ui.Font(10, FontStyle.Bold), Visible = false };
+        subheading.Controls.Add(context);
+        static string Resource(string key)
+        {
+            using var reader = new StreamReader(typeof(AboutPage).Assembly.GetManifestResourceStream("BatteryPet." + key)!);
+            return reader.ReadToEnd();
+        }
+        string DisplayText(string markdown)
+        {
+            var plain = System.Text.RegularExpressions.Regex.Replace(markdown, @"\[([^\]]+)\]\(([^)]+)\)", "$1  $2");
+            return plain.Replace("## ", "").Replace("# ", "").Replace("`", "").Trim();
+        }
+        string thirdParty = Resource("Notices");
+        string thanks = """
+            感谢参与实机测试、报告兼容性问题和分享电量读数的每一位用户。
+
+            设备协议与通信
+            OpenRazer、Solaar、libratbag 和 OpenRGB 为雷蛇、罗技及其他外设的协议研究提供了参考。感谢 HIDAPI 社区分享 Windows HID 通信经验。
+
+            设备适配
+            感谢 Voltide 和 FerrisPulse 分享多品牌设备的接口与报文研究，也感谢 EZ2.4G 和 INCOTT Driver 提供研究参考。
+
+            桌宠设计与运行环境
+            感谢 DeepSeek Balance Whale Widget 和 Coopanion 带来的交互灵感，以及 Microsoft 和 .NET 社区提供的运行环境。
+
+            各项目链接、运行库许可与示例图片授权范围见「第三方声明」。
+            """;
         var entries = new List<(string Title, string Text)>();
         using var stream = typeof(AboutPage).Assembly.GetManifestResourceStream("BatteryPet.Changelog");
         if (stream != null)
@@ -464,5 +518,31 @@ sealed class AboutPage : Panel
         versions.SelectedIndexChanged += (_, _) => details.Text = entries[versions.SelectedIndex].Text;
         if (entries.Count > 0) versions.SelectedIndex = 0;
         else details.Text = "暂无版本记录。";
+
+        void SelectSection(SeaButton selected, string title, string content)
+        {
+            foreach (SeaButton tab in tabs.Controls) { tab.Primary = tab == selected; tab.Invalidate(); }
+            bool showHistory = selected == history;
+            layout.SuspendLayout();
+            versions.Visible = showHistory;
+            context.Visible = !showHistory;
+            context.Text = title;
+            details.DetectUrls = selected == notices;
+            details.Text = content;
+            details.Select(0, 0);
+            details.ScrollToCaret();
+            layout.ResumeLayout();
+        }
+        history.Click += (_, _) => SelectSection(history, "", versions.SelectedIndex < 0 ? "暂无版本记录。" : entries[versions.SelectedIndex].Text);
+        credits.Click += (_, _) => SelectSection(credits, "感谢用户、贡献者与开源社区", thanks);
+        license.Click += (_, _) => SelectSection(license, "程序源码许可 · 运行库与示例图片另见第三方声明", Resource("License"));
+        notices.Click += (_, _) => SelectSection(notices, "参考项目、随包组件与素材来源", DisplayText(thirdParty));
+        details.LinkClicked += (_, e) =>
+        {
+            if (!Uri.TryCreate(e.LinkText, UriKind.Absolute, out var link) || link.Scheme != Uri.UriSchemeHttps) return;
+            try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(link.AbsoluteUri) { UseShellExecute = true }); }
+            catch (Exception ex) { MessageBox.Show(ex.Message, "无法打开项目链接"); }
+        };
+
     }
 }

@@ -1,4 +1,4 @@
-﻿# 蓝牙电量 · v0.5.0
+# 蓝牙电量 · v0.8.1
 
 先在 Windows 中配对并连接外设，然后打开 BatteryPet 或点击「刷新电量」。支持的读数会出现在设备面板，沿用自动刷新间隔、托盘图标样式、桌宠选择和低电量提醒。
 
@@ -40,3 +40,7 @@ Windows 报告可能来自缓存，没有可用的设备采样时间。「检查
 - [System.Devices.BatteryLife](https://learn.microsoft.com/en-us/windows/win32/properties/props-system-devices-batterylife)
 
 另尝试 Windows 蓝牙驱动可选属性 `{104EA319-6EE2-4701-BD47-8DDBF425BBE5},2`。它并非稳定的公开接口契约；未提供该属性时跳过。该属性的兼容性线索来自 Microsoft Q&A 的[蓝牙电量报告讨论](https://learn.microsoft.com/en-us/answers/questions/1156194/bluetooth-device-battery-indicator-display-in-syst)，未复制其中脚本。
+
+## 可靠性计划入口
+
+当前行为和后续目标分别记录在[操作手册](RELIABILITY_OPERATIONS.zh-CN.md)、[改进清单](RELIABILITY_IMPROVEMENTS.zh-CN.md)与[工程方案](RELIABILITY_ENGINEERING.zh-CN.md)。旧版本测量与历史验证不作为新 C# 后端的实机结论。

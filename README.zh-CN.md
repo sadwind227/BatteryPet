@@ -1,4 +1,4 @@
-﻿<div align="center">
+<div align="center">
 
 # BatteryPet · 电量桌宠
 
@@ -8,7 +8,7 @@ Windows 电量托盘 · 互动桌宠 · Agent 辅助设备适配
 
 [English](README.md) · [下载程序](https://github.com/sadwind227/BatteryPet/releases) · [版本记录](CHANGELOG.md) · [详细操作](docs/USER_GUIDE.zh-CN.md)
 
-**v0.7.0-dev · 预览版 · Windows x64 · MIT 许可**
+**v0.9.0 · 预览版 · Windows x64 · MIT 许可**
 
 <img src="docs/images/pet-themes.png" alt="三种自绘鲸鱼配色与点击反馈" width="760">
 
@@ -24,11 +24,11 @@ BatteryPet 把支持的外设电量显示成清晰的像素托盘图标。点击
 
 | 文件 | 适合谁 | 使用方式 |
 | --- | --- | --- |
-| `BatteryPet-v0.7.0-dev-Setup.exe` | 普通用户、从旧版升级的用户 | 安装向导中输入或浏览安装位置，完成后从开始菜单启动。后续升级会记住上次选择的位置。 |
-| `BatteryPet-v0.7.0-dev-windows-x64-preview.zip` | 希望自行解压、移动或保留多个版本的用户 | 完整解压到可写目录，运行其中的 `BatteryPet.exe`；无需运行安装器。 |
-| `BatteryPet-v0.7.0-dev-source.zip` | 开发者、想查看源码的用户 | 包含源码、构建脚本和文档，需要自行编译；不能解压后直接当成程序运行。 |
+| `BatteryPet-v0.9.0-Setup.exe` | 普通用户、从旧版升级的用户 | 安装向导中输入或浏览安装位置，完成后从开始菜单启动。后续升级会记住上次选择的位置。 |
+| `BatteryPet-v0.9.0-windows-x64-preview.zip` | 希望自行解压、移动或保留多个版本的用户 | 完整解压到可写目录，运行其中的 `BatteryPet.exe`；无需运行安装器。 |
+| `BatteryPet-v0.9.0-source.zip` | 开发者、想查看源码的用户 | 包含源码、构建脚本和文档，需要自行编译；不能解压后直接当成程序运行。 |
 
-上面的文件名以本地准备的 v0.7.0-dev 为例，实际已发布版本和附件以 [Releases 页面](https://github.com/sadwind227/BatteryPet/releases)为准。GitHub 自动生成的 **Source code (zip/tar.gz)** 也是源码，不是便携程序包。
+上面的文件名以本地准备的 v0.9.0 为例，实际已发布版本和附件以 [Releases 页面](https://github.com/sadwind227/BatteryPet/releases)为准。GitHub 自动生成的 **Source code (zip/tar.gz)** 也是源码，不是便携程序包。
 
 ### 首次使用
 
@@ -76,14 +76,14 @@ BatteryPet 把支持的外设电量显示成清晰的像素托盘图标。点击
 | 设备 | 连接方式 | 当前状态 |
 | --- | --- | --- |
 | 罗技 G502 X LIGHTSPEED，接收器 `046D:C547` | 2.4G | 已实机读取百分比 |
-| 其他罗技型号或接收器 | 2.4G | 尚未验证 |
+| 其他 LIGHTSPEED、雷蛇 Viper Ultimate、ATK、迈从 K7 V2 Ultra+、ROG Omni | USB / 2.4G | 当前源码实验支持，见[接口和验证范围](https://github.com/sadwind227/BatteryPet/blob/v0.9.0-dev/docs/HID_ENGINE.zh-CN.md) |
 | 用户导入的 Feature/Input 适配 | 厂商 HID 接口 | 实验性，需要本地对照验证 |
 | BLE 标准电量服务 0x180F / 0x2A19 | 蓝牙 LE | 已实现，成功直读尚待实机对照 |
 | Windows 提供的电量报告 | 蓝牙，含部分经典蓝牙设备 | 已取得系统报告，在线状态可能未知 |
 
-内置采集查询接收器槽位 1、2 的 HID++ 统一电量特性 `0x1004`。鼠标休眠时可先唤醒再刷新；睡眠恢复、充电、拔插和厂商客户端共存仍需更多硬件测试。
+罗技内置采集查询接收器槽位 1、2 的 HID++ 统一电量特性 `0x1004`。鼠标休眠时可先唤醒再刷新；睡眠恢复、充电、拔插和厂商客户端共存仍需更多硬件测试。
 
-Windows 配对后，蓝牙读数会自动采集，优先使用 BLE 直接读数。无法确认在线的 Windows 报告值会标灰，新设备默认仅列在面板中。蓝牙部分只需 .NET 和 Windows；2.4G/HID 与适配工具仍需 Python。[蓝牙范围和操作](docs/BLUETOOTH.zh-CN.md)。
+Windows 配对后，蓝牙读数会自动采集，优先使用 BLE 直接读数。无法确认在线的 Windows 报告值会标灰，新设备默认仅列在面板中。蓝牙、HID 与适配工具均由 C# 实现。[蓝牙范围和操作](docs/BLUETOOTH.zh-CN.md)。
 
 ## 扩展设备适配
 
@@ -95,9 +95,9 @@ Codex、Claude Code、DeepSeek Harness、Hermes 提供 CLI 模板；WorkBuddy �
 
 ## 占用与数据保存
 
-v0.4.2 在 20 个逻辑处理器的电脑上，短时受控采样得到：默认桌宠动画约占 **0.28% 整机 CPU、64 MiB 峰值工作集**；仅托盘空闲 CPU 低于采样分辨率，峰值工作集约 51 MiB。这些旧版空闲样本不含 v0.7.0-dev 蓝牙辅助进程的查询峰值；尚未量化 GPU 和成功硬件查询峰值。[测量条件与局限](docs/PERFORMANCE.zh-CN.md)。
+v0.4.2 在 20 个逻辑处理器的电脑上，短时受控采样得到：默认桌宠动画约占 **0.28% 整机 CPU、64 MiB 峰值工作集**；仅托盘空闲 CPU 低于采样分辨率，峰值工作集约 51 MiB。这些旧版空闲样本不含 v0.9.0 蓝牙辅助进程的查询峰值；尚未量化 GPU 和成功硬件查询峰值。[测量条件与局限](docs/PERFORMANCE.zh-CN.md)。
 
-日常电量监测不联网。设置、导入素材、最近读取诊断和适配验证记录存放在 `%LOCALAPPDATA%\BatteryPet`。运行外部 agent 前，请检查导出的证据内容。
+电量监测在本地完成。独立的 [GitHub 更新检查](docs/UPGRADE.zh-CN.md) 默认在启动时及每 6 小时联网一次，可在「启动与素材」关闭。自动下载默认关闭，安装需手动确认。设置、导入素材、最近读取诊断和适配验证记录存放在 `%LOCALAPPDATA%\BatteryPet`。运行外部 agent 前，请检查导出的证据内容。
 
 ## 源码构建与打包
 
@@ -106,20 +106,27 @@ v0.4.2 在 20 个逻辑处理器的电脑上，短时受控采样得到：默认
 ```powershell
 dotnet build -c Release
 python -m unittest test_provider.py test_adaptation.py
-powershell -ExecutionPolicy Bypass -File scripts/package.ps1 -Version 0.5.0
+powershell -ExecutionPolicy Bypass -File scripts/package.ps1 -Version 0.9.0
 ```
 
-打包脚本按审核过的文件清单生成程序 ZIP、源码 ZIP、SHA-256 校验值和文件清单，输出到 `artifacts/releases/v0.7.0-dev`，排除缓存、旧发布包和个人配置。
+打包脚本按审核过的文件清单生成程序 ZIP、源码 ZIP、SHA-256 校验值和文件清单，输出到 `artifacts/releases/v0.9.0`，排除缓存、旧发布包和个人配置。
 
 程序检查参数：`--ui-check`、`--adapt-check`、`--icon-check`。`--demo` 使用独立配置和明确标记的模拟值。[验证记录](docs/TESTING.zh-CN.md)。
 
-## 许可与致谢
+## 版权、许可与致谢
+
+Copyright © 2026 sadwind227（清风）
+
+感谢参与测试、反馈问题和分享设备读数的用户，也感谢 OpenRazer、Solaar、libratbag、OpenRGB、HIDAPI、Voltide 和 FerrisPulse 社区公开外设协议研究。详见[致谢与项目链接](THIRD_PARTY_NOTICES.md)。
 
 程序源码采用 [MIT](LICENSE)，详见[许可说明](docs/LICENSING.zh-CN.md)。.NET 启动器随附[原始许可证与第三方声明](licenses/dotnet/README.md)。可选示例角色图由维护者制作；维护者声明角色属于公有领域并确认持有公开分发权。[素材来源及随包范围](Examples/CustomPet/SOURCE.md)单独记录，图片不会自动改授 MIT。
 
-默认鲸鱼、托盘图形和点击音由 BatteryPet 代码生成。FerrisPulse、EZ2.4G、INCOTT Driver、DeepSeek Balance Whale Widget、Coopanion 用于研究或交互参考，未将其应用源码和美术素材打入本版。[第三方声明](THIRD_PARTY_NOTICES.md) · [文件与权利检查](docs/COPYRIGHT_AUDIT.zh-CN.md)。
+默认鲸鱼、托盘图形和点击音由 BatteryPet 代码生成。EZ2.4G、INCOTT Driver、DeepSeek Balance Whale Widget、Coopanion 用于研究或交互参考，未将其应用源码和美术素材打入本版。[第三方声明](THIRD_PARTY_NOTICES.md) · [文件与权利检查](docs/COPYRIGHT_AUDIT.zh-CN.md)。
 
 反馈问题时，请提供设备型号、接收器 VID/PID、连接方式和完整错误。分享诊断前删除设备序列号和个人路径。
 
 开发状态：未使用的第三方解析器已移出本版，不包含新增雷柏支持。
 
+## 可靠性改进文档
+
+v0.8.1 的可靠性记录与剩余实机项：[操作与离线验收](docs/RELIABILITY_OPERATIONS.zh-CN.md) · [改进清单](docs/RELIABILITY_IMPROVEMENTS.zh-CN.md) · [工程方案](docs/RELIABILITY_ENGINEERING.zh-CN.md)。R1–R4 已完成离线实现与用例，基础只读冒烟通过；充电、拔插、休眠恢复、G HUB 共存、多屏和长期运行仍待实机验证。

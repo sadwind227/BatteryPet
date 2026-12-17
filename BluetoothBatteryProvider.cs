@@ -13,7 +13,7 @@ sealed record BluetoothEndpoint(string Key, string Name, string Path, bool Servi
 sealed record BluetoothReported(string Key, string Name, int? Percent, bool Connected);
 interface IBluetoothBatteryBackend
 {
-    IEnumerable<BluetoothReported> WindowsReports();
+    IEnumerable<BluetoothReported> WindowsReports(string? targetId = null);
     IEnumerable<BluetoothEndpoint> BleEndpoints();
     int? ReadBle(BluetoothEndpoint endpoint);
 }
@@ -24,7 +24,7 @@ static class BluetoothBatteryProvider
     public static string Identity(string key) => "bluetooth:" +
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(key.ToUpperInvariant())))[..16].ToLowerInvariant();
 
-    public static ScanResult Scan(IBluetoothBatteryBackend? backend = null, Action<ScanResult>? progress = null)
+    public static ScanResult Scan(IBluetoothBatteryBackend? backend = null, Action<ScanResult>? progress = null, string? targetId = null)
     {
         backend ??= new WindowsBluetoothBackend();
         var readings = new Dictionary<string, Reading>();
@@ -41,14 +41,15 @@ static class BluetoothBatteryProvider
         };
         try
         {
-            foreach (var item in backend.WindowsReports())
+            foreach (var item in backend.WindowsReports(targetId))
             {
+                if (targetId != null && Identity(item.Key) != targetId) continue;
                 discovered.Add(item.Key);
                 if (!ValidPercent(item.Percent)) continue;
                 string id = Identity(item.Key);
                 if (readings.TryGetValue(id, out var previous) && (previous.fresh || !item.Connected)) continue;
                 readings[id] = new Reading { id = id, name = item.Name, percent = item.Percent,
-                    connection = "蓝牙", fresh = item.Connected, charge_known = false,
+                    connection = "蓝牙", fresh = item.Connected, charge_known = false, source = "windows-report", queriedAt = DateTimeOffset.UtcNow,
                     status = item.Connected ? "Windows 报告电量" : "Windows 报告值（未确认在线）" };
             }
         }
@@ -58,7 +59,8 @@ static class BluetoothBatteryProvider
         {
             // Prefer service interfaces; group by physical address/container, never by display name.
             var groups = backend.BleEndpoints().OrderByDescending(e => e.ServiceInterface)
-                .GroupBy(e => e.Key, StringComparer.OrdinalIgnoreCase).ToList();
+                .GroupBy(e => e.Key, StringComparer.OrdinalIgnoreCase)
+                .Where(g => targetId == null || Identity(g.Key) == targetId).ToList();
             foreach (var group in groups) discovered.Add(group.Key);
             foreach (var group in groups.Take(16))
             {
@@ -73,7 +75,7 @@ static class BluetoothBatteryProvider
                         string id = Identity(endpoint.Key);
                         string name = readings.TryGetValue(id, out var prior) ? prior.name : endpoint.Name;
                         readings[id] = new Reading { id = id, name = name, percent = percent,
-                            connection = "蓝牙 BLE", fresh = true, charge_known = false, status = "标准电量服务直接读取" };
+                            connection = "蓝牙 BLE", fresh = true, charge_known = false, source = "ble", queriedAt = DateTimeOffset.UtcNow, status = "标准电量服务直接读取" };
                         progress?.Invoke(Snapshot());
                         read = true;
                         break;
@@ -238,7 +240,7 @@ sealed class WindowsBluetoothBackend : IBluetoothBatteryBackend
         return name.Length == 0 ? "蓝牙外设" : name;
     }
 
-    public IEnumerable<BluetoothReported> WindowsReports()
+    public IEnumerable<BluetoothReported> WindowsReports(string? targetId = null)
     {
         var connected = ConnectedClassic();
         foreach (string enumerator in new[] { "BTHENUM", "BTHLE", "BTHLEDEVICE" })
@@ -257,6 +259,7 @@ sealed class WindowsBluetoothBackend : IBluetoothBatteryBackend
                     }
                     string instance = Instance(set, ref device);
                     string key = Key(set, device, instance);
+                    if (targetId != null && BluetoothBatteryProvider.Identity(key) != targetId) continue;
                     int? percent = Battery(set, device, BatteryLife) ?? Battery(set, device, BluetoothBattery);
                     yield return new(key, Name(set, device), percent, connected.Contains(key));
                 }

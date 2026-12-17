@@ -1,4 +1,4 @@
-﻿// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MIT
 // Copyright (c) 2026 sadwind227
 using System.Diagnostics;
 using System.Drawing.Drawing2D;
@@ -23,8 +23,8 @@ static class Program
             {
                 object result = args[0] switch
                 {
-                    "--hid-scan" => NativeLogitech.Scan(),
-                    "--adapter-read" => NativeAdapters.Probe(NativeAdapters.Validate(NativeAdapters.Load(args[1]))),
+                    "--hid-scan" => BatteryEngine.Scan(args.Length > 1 ? args[1] : null),
+                    "--adapter-read" => NativeAdapters.Probe(NativeAdapters.Validate(NativeAdapters.Load(args[1])), args.Length > 2 ? args[2] : null),
                     _ => NativeAdaptation.Execute(args[1..]).GetAwaiter().GetResult()
                 };
                 writer.WriteLine(JsonSerializer.Serialize(result));
@@ -37,7 +37,7 @@ static class Program
             using var writer = new StreamWriter(Console.OpenStandardOutput(), new System.Text.UTF8Encoding(false)) { AutoFlush = true };
             try
             {
-                var result = BluetoothBatteryProvider.Scan(progress: result => writer.WriteLine(JsonSerializer.Serialize(result)));
+                var result = BluetoothBatteryProvider.Scan(progress: result => writer.WriteLine(JsonSerializer.Serialize(result)), targetId: args.Length > 1 ? args[1] : null);
                 writer.WriteLine(JsonSerializer.Serialize(result));
             }
             catch (Exception ex) { writer.WriteLine(JsonSerializer.Serialize(new ScanResult { message = "蓝牙读取失败：" + ex.Message })); }
@@ -73,6 +73,8 @@ static class Program
 
 sealed class Preferences
 {
+    public bool CheckUpdates { get; set; } = true;
+    public bool DownloadUpdates { get; set; }
     public bool HideInactiveBluetooth { get; set; } = true;
     public List<string> DeviceOrder { get; set; } = new();
     public bool Pet { get; set; } = true;
@@ -112,23 +114,139 @@ sealed class Reading
     public string connection { get; set; } = "HID";
     public bool fresh { get; set; } = true;
     public bool charge_known { get; set; } = true;
+    public string source { get; set; } = "";
+    public DateTimeOffset? queriedAt { get; set; }
+    public DateTimeOffset? sampledAt { get; set; }
 }
 sealed class ScanResult
 {
     public List<Reading> devices { get; set; } = new();
     public string message { get; set; } = "";
+    public List<string> attemptedDeviceIds { get; set; } = new();
+    public Dictionary<string, string> deviceErrors { get; set; } = new();
+    public Dictionary<string, string> outcomes { get; set; } = new();
+}
+sealed record RefreshRequest(string Scope, string? DeviceId);
+sealed class RefreshBacklog
+{
+    bool all;
+    readonly HashSet<string> devices = new(StringComparer.Ordinal);
+    public bool HasWork => all || devices.Count != 0;
+    public void Enqueue(string? id, bool busy, string? activeTarget)
+    {
+        if (busy && (activeTarget == null || id == activeTarget)) return;
+        if (id == null) { all = true; devices.Clear(); }
+        else if (!all) devices.Add(id);
+    }
+    public RefreshRequest Take()
+    {
+        if (all) { all = false; devices.Clear(); return new("all", null); }
+        string id = devices.First(); devices.Remove(id); return new("device", id);
+    }
+    public void Clear() { all = false; devices.Clear(); }
+}
+
+// Single worker for every refresh request. Requests are serialized even when they
+// target different sources, so one receiver/handle is never queried concurrently;
+// duplicates of the in-flight target are dropped and a queued full refresh absorbs
+// queued device requests. Cancellation stops taking new work and drops the queue.
+sealed class RefreshPump
+{
+    readonly RefreshBacklog backlog = new();
+    public bool Busy { get; private set; }
+    public string? ActiveTarget { get; private set; }
+    public bool HasWork => backlog.HasWork;
+    public void Request(string? id) => backlog.Enqueue(id, Busy, ActiveTarget);
+    public void Cancel() => backlog.Clear();
+    public async Task RunAsync(Func<RefreshRequest, Task> execute, CancellationToken cancellationToken)
+    {
+        if (Busy) return;
+        Busy = true;
+        try
+        {
+            while (!cancellationToken.IsCancellationRequested && backlog.HasWork)
+            {
+                var request = backlog.Take();
+                ActiveTarget = request.DeviceId;
+                await execute(request);
+            }
+        }
+        finally { Busy = false; ActiveTarget = null; }
+    }
 }
 sealed class DeviceState
 {
     public Reading Reading = new();
     public DateTime Updated;
+    public DateTimeOffset? QueriedAt;
+    public DateTimeOffset? LastSuccessAt;
+    public string LastError = "";
     public bool Fresh;
     public bool Alerted;
     public NotifyIcon Tray = new();
     public Icon? Icon;
+
+    public string TimeText()
+    {
+        string sample = Reading.sampledAt is { } time ? $"采样 {time.ToLocalTime():HH:mm:ss}" : "采样时间未知";
+        if (Reading.source == "windows-report" && LastError.Length == 0) return QueriedAt is { } check ? $"检查于 {check.ToLocalTime():HH:mm:ss} · {sample}" : sample;
+        return LastSuccessAt is { } success ? $"{(Fresh ? "读取于" : "上次读取")} {success.ToLocalTime():HH:mm:ss} · {sample}" : sample;
+    }
+    public string StatusText() => Fresh ? (Reading.charge_known && Reading.charging ? "充电中" : Reading.status) :
+        LastError == "鼠标离线" ? "已离线 · 保留上次读数" :
+        LastError is ("未响应，可能休眠或离线" or "未收到有效应答，可能休眠或离线" or "雷蛇查询未成功，可能休眠或离线" or "无有效电量，可能休眠或离线") && Reading.source == "hid" ? "未响应 · 可能休眠或离线 · 保留上次读数" :
+        LastError.Length == 0 && Reading.source == "windows-report" && Reading.status.Contains("未确认在线", StringComparison.Ordinal) ? "Windows 报告值 · 未确认在线" : "读取失败 · 保留上次读数";
+
+    public void ApplyReading(Reading read, DateTimeOffset fallbackTime)
+    {
+        if (read.source.Length == 0) read.source = read.status.StartsWith("Windows 报告", StringComparison.Ordinal) ? "windows-report" : read.connection == "蓝牙 BLE" ? "ble" : read.id.StartsWith("extension:", StringComparison.Ordinal) ? "extension" : "hid";
+        Reading = read; Fresh = read.fresh; QueriedAt = read.queriedAt ?? fallbackTime; LastError = "";
+        if (read.fresh) { LastSuccessAt = QueriedAt; Updated = QueriedAt.Value.LocalDateTime; }
+    }
+
+    public void ApplyFailure(DateTimeOffset queriedAt, string error)
+    {
+        Fresh = false; QueriedAt = queriedAt; LastError = error;
+    }
 }
 
-sealed class App : ApplicationContext
+static class RefreshResults
+{
+    internal static void Apply(Dictionary<string, DeviceState> devices, RefreshRequest request, ScanResult result,
+        DateTimeOffset now, Func<Reading, DeviceState> create, Action<string, DeviceState> observed)
+    {
+        string? target = request.DeviceId;
+        var accepted = result.devices.Where(r => r.percent is >= 0 and <= 100 && (target == null || r.id == target)).ToList();
+        result.attemptedDeviceIds = target == null ? devices.Keys.Concat(accepted.Select(r => r.id)).Distinct().ToList() : new() { target };
+        result.outcomes.Clear();
+        foreach (var id in result.attemptedDeviceIds)
+        {
+            var reading = accepted.FirstOrDefault(r => r.id == id);
+            result.outcomes[id] = reading == null ? "unavailable" : reading.fresh ? "success" : "online-unknown";
+            if (devices.TryGetValue(id, out var previous)) previous.ApplyFailure(now, result.deviceErrors.GetValueOrDefault(id, result.message));
+        }
+        foreach (var read in accepted)
+        {
+            if (!devices.TryGetValue(read.id, out var state)) devices.Add(read.id, state = create(read));
+            state.ApplyReading(read, now);
+            observed(read.id, state);
+        }
+    }
+}
+
+static class BatteryAlert
+{
+    internal static (bool notify, bool alerted) Evaluate(Reading reading, bool fresh, DateTime updated, DateTime now, DeviceSettings settings, bool alerted, bool demo)
+    {
+        if (!fresh || reading.percent is not (>= 0 and <= 100) || now - updated > TimeSpan.FromMinutes(2)) return (false, alerted);
+        if (reading.percent >= Math.Min(100, settings.Threshold + 5)) alerted = false;
+        if (!demo && settings.Notify && !(reading.charge_known && reading.charging) && reading.percent < settings.Threshold && !alerted)
+            return (true, true);
+        return (false, alerted);
+    }
+}
+
+sealed partial class App : ApplicationContext
 {
     const int MinRefreshSeconds = 30, MaxRefreshSeconds = 3600;
     readonly string config = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "BatteryPet", "settings.json");
@@ -139,7 +257,8 @@ sealed class App : ApplicationContext
     readonly Form dispatcher = new();
     readonly PetWindow pet;
     DashboardForm? panel;
-    bool busy, closing;
+    bool closing;
+    readonly RefreshPump pump = new();
     readonly bool demo;
     string message = "准备读取设备…";
     string? focused;
@@ -172,7 +291,9 @@ sealed class App : ApplicationContext
         if (startup.ShowPet) pet.Show();
         manager.ContextMenuStrip = CommonMenu();
         timer.Tick += (_, _) => Refresh(); timer.Start();
-        dispatcher.BeginInvoke(() => { if (startup.ShowPanel) OpenPanel(); Refresh(); });
+        updateTimer.Tick += (_, _) => CheckRelease(false);
+        if (!demo) updateTimer.Start();
+        dispatcher.BeginInvoke(() => { if (startup.ShowPanel) OpenPanel(); Refresh(); CheckRelease(false); });
     }
 
     DeviceSettings Settings(string id)
@@ -182,13 +303,12 @@ sealed class App : ApplicationContext
     }
     void CheckAlert(DeviceState state, DeviceSettings settings)
     {
-        if (!state.Fresh || DateTime.Now - state.Updated > TimeSpan.FromMinutes(2)) return;
         var r = state.Reading;
-        if (r.percent >= Math.Min(100, settings.Threshold + 5)) state.Alerted = false;
-        if (!demo && settings.Notify && r.percent < settings.Threshold && !state.Alerted)
+        var result = BatteryAlert.Evaluate(r, state.Fresh, state.Updated, DateTime.Now, settings, state.Alerted, demo);
+        state.Alerted = result.alerted;
+        if (result.notify)
         {
             manager.ShowBalloonTip(6000, "设备电量偏低", $"{r.name} 剩余 {r.percent}%（提醒阈值 {settings.Threshold}%）", ToolTipIcon.Warning);
-            state.Alerted = true;
         }
     }
     void Save()
@@ -223,45 +343,52 @@ sealed class App : ApplicationContext
         menu.Items.Add("打开设备面板", null, (_, _) => OpenPanel());
         menu.Items.Add("刷新全部", null, (_, _) => Refresh());
         menu.Items.Add(new ToolStripMenuItem("显示桌宠", null, (_, _) => TogglePet()) { Checked = pet.Visible });
+        menu.Items.Add("检查更新", null, (_, _) => CheckRelease(true));
+        menu.Items.Add("打开更新目录", null, (_, _) => ShowUpdateLocation());
         menu.Items.Add("退出", null, (_, _) => ExitThread());
         return menu;
     }
-    async void Refresh()
+    void Refresh() => QueueRefresh(null);
+    void QueueRefresh(string? id)
     {
-        if (busy || closing) return;
-        busy = true; message = "正在刷新…"; UpdatePanel(); pet.DataChanged();
+        if (closing) return;
+        pump.Request(id);
+        if (!pump.Busy) ProcessRefreshQueue();
+    }
+    async void ProcessRefreshQueue()
+    {
+        try { await pump.RunAsync(RefreshOnce, shutdown.Token); }
+        catch (Exception e) { ProviderRunner.Log(e.ToString()); }
+        finally { if (!closing) { UpdatePanel(); pet.DataChanged(); } }
+    }
+    async Task RefreshOnce(RefreshRequest request)
+    {
+        if (closing) return;
+        string? target = request.DeviceId;
+        message = "正在刷新…"; UpdatePanel(); pet.DataChanged();
         try
         {
             ScanResult result;
             if (demo) result = new() { message = "模拟演示 · 数值不是实际设备电量", devices = new() { new Reading { id = "demo", name = "演示鼠标（模拟）", percent = 68, status = "模拟数据" } } };
             else
             {
-                result = await ProviderRunner.Read(p => worker = p, shutdown.Token);
+                result = target == null ? await ProviderRunner.Read(p => worker = p, shutdown.Token) : await ProviderRunner.ReadDevice(target, p => worker = p, shutdown.Token);
             }
             if (closing) return;
-            foreach (var state in devices.Values) state.Fresh = false;
-            foreach (var read in result.devices.Where(r => r.percent is >= 0 and <= 100))
+            var queriedAt = DateTimeOffset.UtcNow;
+            RefreshResults.Apply(devices, request, result, queriedAt, read =>
             {
-                if (!devices.TryGetValue(read.id, out var state))
-                {
-                    // Remembered Bluetooth reports with unknown connectivity stay in the panel first.
-                    if (!read.fresh && read.connection.StartsWith("蓝牙") && !prefs.Devices.ContainsKey(read.id))
-                        prefs.Devices[read.id] = new DeviceSettings { Show = false };
-                    state = new(); devices.Add(read.id, state);
-                    var id = read.id;
-                    state.Tray.MouseClick += (_, e) => { if (e.Button == MouseButtons.Left) Refresh(); };
-                    focused ??= id;
-                }
-                state.Reading = read; state.Fresh = read.fresh; state.Updated = DateTime.Now;
-                var s = Settings(read.id);
-                CheckAlert(state, s);
-            }
+                if (!read.fresh && read.connection.StartsWith("蓝牙") && !prefs.Devices.ContainsKey(read.id)) prefs.Devices[read.id] = new DeviceSettings { Show = false };
+                var state = new DeviceState(); var id = read.id;
+                state.Tray.MouseClick += (_, e) => { if (e.Button == MouseButtons.Left) QueueRefresh(id); };
+                focused ??= id; return state;
+            }, (id, state) => CheckAlert(state, Settings(id)));
             message = result.message;
             ProviderRunner.Log(JsonSerializer.Serialize(result));
             foreach (var pair in devices) UpdateTray(pair.Key, pair.Value);
         }
-        catch (Exception e) { ProviderRunner.Log(e.ToString()); if (!closing) { message = e.Message; foreach (var pair in devices) { pair.Value.Fresh = false; UpdateTray(pair.Key, pair.Value); } } }
-        finally { worker = null; busy = false; if (!closing) { UpdatePanel(); pet.DataChanged(); } }
+        catch (Exception e) { ProviderRunner.Log(e.ToString()); if (!closing) { message = e.Message; foreach (var pair in devices.Where(p => target == null || p.Key == target)) { pair.Value.ApplyFailure(DateTimeOffset.UtcNow, e.Message); UpdateTray(pair.Key, pair.Value); } } }
+        finally { worker = null; if (!closing) { UpdatePanel(); pet.DataChanged(); } }
     }
     void UpdateTray(string id, DeviceState state)
     {
@@ -269,7 +396,7 @@ sealed class App : ApplicationContext
         var old = state.Icon;
         state.Icon = PixelIcon.Create(r.percent, s.Threshold, s.Style, state.Fresh, r.charging);
         state.Tray.Icon = state.Icon; old?.Dispose(); state.Tray.Visible = s.Show;
-        string text = $"{r.name} · {r.percent}% · {r.connection} · {(state.Fresh ? (r.charging ? "充电中" : r.status) : "上次/Windows报告值")} · {state.Updated:HH:mm:ss}";
+        string text = $"{r.name} · {r.percent}% · {state.StatusText()} · {state.TimeText()}";
         state.Tray.Text = text[..Math.Min(text.Length, 63)];
         state.Tray.ContextMenuStrip?.Dispose();
         var menu = CommonMenu();
@@ -281,9 +408,9 @@ sealed class App : ApplicationContext
     PetSnapshot PetReading()
     {
         if (focused == null || !devices.TryGetValue(focused, out var d))
-            return new("等待设备连接", null, false, false, busy, "在设备面板查看连接状态", demo);
-        return new(d.Reading.name, d.Reading.percent, d.Fresh, d.Reading.charging, busy,
-            d.Fresh ? $"更新于 {d.Updated:HH:mm:ss}" : $"上次读数 {d.Updated:HH:mm:ss}", demo, Settings(focused).Threshold);
+            return new("等待设备连接", null, false, false, pump.Busy, "在设备面板查看连接状态", demo);
+        return new(d.Reading.name, d.Reading.percent, d.Fresh, d.Reading.charging, pump.Busy && (pump.ActiveTarget == null || pump.ActiveTarget == focused),
+            d.StatusText() + " · " + d.TimeText(), demo, Settings(focused).Threshold);
     }
     void OpenPanel()
     {
@@ -292,7 +419,7 @@ sealed class App : ApplicationContext
             panel = new DashboardForm(prefs, Refresh, TogglePet, ApplyPetSettings, ApplyRefreshSettings,
                 id => { focused = id; pet.DataChanged(); UpdatePanel(); },
                 (id, recheck) => { if (devices.TryGetValue(id, out var d)) { if (recheck) d.Alerted = false; CheckAlert(d, Settings(id)); UpdateTray(id, d); } Save(); },
-                SetAutoStart, () => pet.Visible);
+                SetAutoStart, () => pet.Visible, () => CheckRelease(true), UpdatePreferences);
             panel.FormClosing += (_, e) => { if (!closing) { e.Cancel = true; panel.Hide(); } };
         }
         UpdatePanel(); panel.Show(); panel.Activate();
@@ -301,11 +428,11 @@ sealed class App : ApplicationContext
     {
         panel?.SetDevices(devices.Select(p => new DeviceView(p.Key, p.Value.Reading.name,
             p.Value.Reading.percent, p.Value.Fresh, p.Value.Reading.charging, p.Value.Updated,
-            focused == p.Key, Settings(p.Key), p.Value.Reading.connection, p.Value.Reading.status)).ToList(), message, busy, demo);
+            focused == p.Key, Settings(p.Key), p.Value.Reading.connection, p.Value.StatusText(), p.Value.TimeText())).ToList(), message, pump.Busy, demo);
     }
     protected override void ExitThreadCore()
     {
-        closing = true; timer.Stop(); timer.Dispose();
+        closing = true; updateTimer.Dispose(); pump.Cancel(); timer.Stop(); timer.Dispose();
         shutdown.Cancel(); shutdown.Dispose();
         try { if (worker is { HasExited: false }) worker.Kill(true); } catch { }
         SavePosition(); foreach (var d in devices.Values) { d.Tray.Dispose(); d.Icon?.Dispose(); }

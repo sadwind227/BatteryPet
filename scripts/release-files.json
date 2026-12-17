@@ -1,5 +1,5 @@
 {
-  "version": "0.7.0-dev",
+  "version": "0.9.0",
   "dotnet_host_version": "8.0.27",
   "source_files": [
     ".gitattributes",
@@ -18,7 +18,18 @@
     "LICENSE",
     "PetWindow.cs",
     "PixelIcon.cs",
+    "ProcessChecks.cs",
     "Program.cs",
+    "AppUpdates.cs",
+    "ReleaseUpdates.cs",
+    "ReleaseUpdateChecks.cs",
+    "BatteryEngine/Core/BatteryEngine.cs",
+    "BatteryEngine/Devices/catalog.json",
+    "BatteryEngine/EngineChecks.cs",
+    "BatteryEngine/Protocols/MouseProtocols.cs",
+    "BatteryEngine/Protocols/RogOmni.cs",
+    "BatteryEngine/Transport/HidSession.cs",
+    "docs/HID_ENGINE.zh-CN.md",
     "ProviderRunner.cs",
     "README.md",
     "README.zh-CN.md",
@@ -66,7 +77,10 @@
     "licenses/dotnet/WindowsDesktop-LICENSE.txt",
     "licenses/dotnet/wpf-NOTICES.txt",
     "licenses/dotnet/winforms-NOTICES.txt",
-    "licenses/dotnet/windows-NOTICES.txt"
+    "licenses/dotnet/windows-NOTICES.txt",
+    "docs/RELIABILITY_OPERATIONS.zh-CN.md",
+    "docs/RELIABILITY_IMPROVEMENTS.zh-CN.md",
+    "docs/RELIABILITY_ENGINEERING.zh-CN.md"
   ],
   "program_files": [
     "BatteryPet.exe",
@@ -562,7 +576,10 @@
     "licenses/dotnet/WindowsDesktop-LICENSE.txt",
     "licenses/dotnet/wpf-NOTICES.txt",
     "licenses/dotnet/winforms-NOTICES.txt",
-    "licenses/dotnet/windows-NOTICES.txt"
+    "licenses/dotnet/windows-NOTICES.txt",
+    "docs/RELIABILITY_OPERATIONS.zh-CN.md",
+    "docs/RELIABILITY_IMPROVEMENTS.zh-CN.md",
+    "docs/RELIABILITY_ENGINEERING.zh-CN.md"
   ],
   "blocked_sha256": [
     "599950a8d7d66230fa93b151efcf610871ea0a73829627944bae3da8b68d3a3a"
