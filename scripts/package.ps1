@@ -44,6 +44,9 @@ finally { Pop-Location }
 if ($LASTEXITCODE -ne 0) { throw 'Publish failed' }
 $pdb = Join-Path $app 'BatteryPet.pdb'
 if (Test-Path -LiteralPath $pdb) { Remove-Item -LiteralPath $pdb }
+# createdump.exe is a .NET crash-dump diagnostic helper; shipping it beside BatteryPet.exe confuses users who double-click it.
+$dump = Join-Path $app 'createdump.exe'
+if (Test-Path -LiteralPath $dump) { Remove-Item -LiteralPath $dump }
 foreach ($name in $files.document_files) {
     $target = Join-Path $app $name
     New-Item -ItemType Directory -Force -Path (Split-Path $target -Parent) | Out-Null

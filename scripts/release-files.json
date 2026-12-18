@@ -313,7 +313,6 @@
     "clrgc.dll",
     "clrjit.dll",
     "coreclr.dll",
-    "createdump.exe",
     "cs/Microsoft.VisualBasic.Forms.resources.dll",
     "cs/PresentationCore.resources.dll",
     "cs/PresentationFramework.resources.dll",
@@ -606,10 +605,6 @@
     },
     "coreclr.dll": {
       "sha256": "b600c8fdfe3210c55113dc9dc2a6f9e5630cb0b14f4efd8cc56e9d38df075e54",
-      "package": "microsoft.netcore.app.runtime.win-x64/8.0.27"
-    },
-    "createdump.exe": {
-      "sha256": "6685e4180ce916b2278b6935176cf7c1455e8a18c76a57301ea1d2d4d9174e35",
       "package": "microsoft.netcore.app.runtime.win-x64/8.0.27"
     },
     "D3DCompiler_47_cor3.dll": {
