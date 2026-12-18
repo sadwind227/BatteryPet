@@ -8,13 +8,24 @@ Windows tray battery monitor · Interactive desktop pet · Agent-assisted adapte
 
 [简体中文](README.zh-CN.md) · [Download](https://github.com/sadwind227/BatteryPet/releases) · [What's new](CHANGELOG.md) · [User guide](docs/USER_GUIDE.zh-CN.md)
 
-**v0.9.0 · Preview · Windows x64 · MIT**
+**v0.9.1 · Preview · Windows x64 · MIT**
 
 <img src="docs/images/pet-themes.png" alt="BatteryPet's three drawn whale themes and touch feedback" width="760">
 
 </div>
 
 BatteryPet displays supported peripheral batteries as readable pixel tray icons. Click the pet to reveal a battery bubble, or keep everything quietly in the tray.
+
+## Highlights in v0.9.1
+
+- **Multi-brand 2.4 GHz / USB & Bluetooth support**: experimental HID support for Logitech LIGHTSPEED, Razer Viper Ultimate, ATK, MCHOSE K7 V2 Ultra+, and ROG Omni (17 VID/PID entries + 17 ROG paired child PIDs), alongside BLE Battery Service (`0x180F` / `0x2A19`) and Windows battery reports.
+- **5-step guided device adaptation & update checks**: local read-only resource inspection, agent task export, two-point reference verification, and built-in GitHub release checks with SHA-256 verification.
+- **v0.9.1 background performance & stability fixes**:
+  - Eliminated per-mousemove full repaints when hovering with high-polling-rate (1000Hz+) gaming mice and throttled drag repaints to 16 ms;
+  - Stopped the 50 ms animation timer when idle/static, switched the battery bubble to on-demand rendering, and reused `AlphaWindow`'s backing `Bitmap` surface;
+  - Cached tray `Icon` instances and reused tray `ContextMenuStrip`s (preventing 60 s background refreshes from closing an open menu), merged scan results in O(N+M), and skipped layout updates while the panel is hidden;
+  - Cached verified update installer snapshots to skip redundant ~68 MB SHA-256 re-hashing on background checks;
+  - Added bounded 2 s exit/pipe drain on Bluetooth helper timeouts, differentiated HID vs adapter timeout messages, reused `NativeHid` async event/overlapped buffers, and deduplicated interface paths passed to `RogOmni`.
 
 ## Get started
 
@@ -24,11 +35,11 @@ BatteryPet displays supported peripheral batteries as readable pixel tray icons.
 
 | File | Intended use | How to use it |
 | --- | --- | --- |
-| `BatteryPet-v0.9.0-Setup.exe` | Recommended for most users and upgrades | Enter or browse for an installation location, then launch from the Start menu. Later upgrades remember the selected installation root. |
-| `BatteryPet-v0.9.0-windows-x64-preview.zip` | Manual folder management or keeping multiple versions | Extract the entire archive to a writable folder and run `BatteryPet.exe`. No installer is needed. |
-| `BatteryPet-v0.9.0-source.zip` | Developers and source inspection | Contains source, build scripts and documentation. Compile it yourself; this is not a ready-to-run application package. |
+| `BatteryPet-v0.9.1-Setup.exe` | Recommended for most users and upgrades | Enter or browse for an installation location, then launch from the Start menu. Later upgrades remember the selected installation root. |
+| `BatteryPet-v0.9.1-windows-x64-preview.zip` | Manual folder management or keeping multiple versions | Extract the entire archive to a writable folder and run `BatteryPet.exe`. No installer is needed. |
+| `BatteryPet-v0.9.1-source.zip` | Developers and source inspection | Contains source, build scripts and documentation. Compile it yourself; this is not a ready-to-run application package. |
 
-These filenames describe the locally prepared v0.9.0 build. Check [Releases](https://github.com/sadwind227/BatteryPet/releases) for versions and assets actually published. GitHub's automatic **Source code (zip/tar.gz)** downloads also contain source, not the portable app.
+These filenames describe the locally prepared v0.9.1 build. Check [Releases](https://github.com/sadwind227/BatteryPet/releases) for versions and assets actually published. GitHub's automatic **Source code (zip/tar.gz)** downloads also contain source, not the portable app.
 
 ### First launch
 
@@ -76,7 +87,7 @@ Set the refresh interval in **启动与素材 → 电量自动刷新**. Changes 
 | Hardware | Connection | Status |
 | --- | --- | --- |
 | Logitech G502 X LIGHTSPEED, receiver `046D:C547` | 2.4 GHz | Battery percentage read on real hardware |
-| Additional LIGHTSPEED receivers, Razer Viper Ultimate, ATK, MCHOSE K7 V2 Ultra+, ROG Omni | USB / 2.4 GHz | Experimental in source. See [hardware notes](https://github.com/sadwind227/BatteryPet/blob/v0.9.0-dev/docs/HID_ENGINE.zh-CN.md) |
+| Additional LIGHTSPEED receivers, Razer Viper Ultimate, ATK, MCHOSE K7 V2 Ultra+, ROG Omni | USB / 2.4 GHz | Experimental in source. See [hardware notes](https://github.com/sadwind227/BatteryPet/blob/v0.9.1/docs/HID_ENGINE.zh-CN.md) |
 | User-defined Feature/Input adapters | Vendor HID interface | Experimental; local verification required |
 | BLE Battery Service (0x180F / 0x2A19) | Bluetooth LE | Implemented; successful live read not yet hardware-verified |
 | Windows-reported battery | Bluetooth, including some classic devices | Native Windows report retrieval verified; online state may be unknown |
@@ -106,10 +117,10 @@ Requires the .NET 8 SDK and Python:
 ```powershell
 dotnet build -c Release
 python -m unittest test_provider.py test_adaptation.py
-powershell -ExecutionPolicy Bypass -File scripts/package.ps1 -Version 0.9.0
+powershell -ExecutionPolicy Bypass -File scripts/package.ps1 -Version 0.9.1
 ```
 
-The packaging script uses a reviewed file list, builds the Windows app, and creates program/source ZIPs, SHA-256 checksums and a file inventory in `artifacts/releases/v0.9.0`. It excludes caches, old releases and personal settings.
+The packaging script uses a reviewed file list, builds the Windows app, and creates program/source ZIPs, SHA-256 checksums and a file inventory in `artifacts/releases/v0.9.1`. It excludes caches, old releases and personal settings.
 
 Optional app checks: `--ui-check`, `--adapt-check`, `--icon-check`. `--demo` uses labeled simulated data and separate settings. [Validation notes](docs/TESTING.zh-CN.md).
 

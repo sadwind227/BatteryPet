@@ -70,6 +70,8 @@ static class EngineChecks
         }
         result = BatteryEngine.Scan([hub,Omni(2,"A"),Omni(3,"A"),Omni(3,"B")],null,_=>new Fake(Reply));
         check(result.devices.Select(r=>r.percent).SequenceEqual(new int?[]{87,32}),"Omni 同接收器双通道与异接收器隔离");
+        result = BatteryEngine.Scan([hub,Omni(2,"A"),Omni(2,"A"),Omni(3,"A")],null,_=>new Fake(Reply));
+        check(result.devices.Select(r=>r.percent).SequenceEqual(new int?[]{87,32}),"Omni 存在重复路径时不抛异常");
         check(BatteryEngine.Scan([hub,Omni(3,"A")],null,_=>new Fake(q=>q[0]==1 ? Reply(q) : q)).devices.Count==0,
             "Omni 无电压全零帧不报低电");
         check(NativeLogitech.ParseBattery([0,4,0])==null && NativeLogitech.ParseBattery([20,0,6])==null,

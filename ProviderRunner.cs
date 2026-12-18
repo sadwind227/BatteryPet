@@ -23,7 +23,7 @@ static class ProviderRunner
     static async Task<ScanResult> ReadHid(Action<Process?> track, CancellationToken token, string? targetId = null)
     {
         ScanResult builtin;
-        try { var args = targetId == null ? new[] { "--hid-scan" } : new[] { "--hid-scan", targetId }; var payload = await NativeProcess.Json(args, TimeSpan.FromSeconds(25), token, track); if (payload.TryGetProperty("error", out var error)) throw new IOException(error.GetString()); builtin = payload.Deserialize<ScanResult>() ?? new(); }
+        try { var args = targetId == null ? new[] { "--hid-scan" } : new[] { "--hid-scan", targetId }; var payload = await NativeProcess.Json(args, TimeSpan.FromSeconds(25), token, track, "HID 读取超时，请唤醒设备后重试"); if (payload.TryGetProperty("error", out var error)) throw new IOException(error.GetString()); builtin = payload.Deserialize<ScanResult>() ?? new(); }
         catch (Exception ex) when (!token.IsCancellationRequested) { builtin = new() { message = "2.4G/HID 读取失败：" + ex.Message }; }
         return targetId != null ? builtin : Merge(new[] { builtin, await NativeAdapters.ScanInstalled(token) });
     }
@@ -95,9 +95,21 @@ static class ProviderRunner
             var errors = Bounded(component.Error, 100_000);
             bool timedOut = false;
             try { await component.WaitForExitAsync(deadline.Token); }
-            catch (OperationCanceledException) { timedOut = true; try { component.Kill(); } catch { } }
-            await output;
-            string error = await errors;
+            catch (OperationCanceledException)
+            {
+                timedOut = true;
+                try { component.Kill(); } catch { }
+                try { await component.WaitForExitAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(2)); } catch (TimeoutException) { }
+                try { await Task.WhenAll(output, errors).WaitAsync(TimeSpan.FromSeconds(2)); } catch (TimeoutException) { }
+            }
+            string error = "";
+            if (!timedOut)
+            {
+                await output;
+                error = await errors;
+            }
+
+
             cancellationToken.ThrowIfCancellationRequested();
             if (timedOut)
             {

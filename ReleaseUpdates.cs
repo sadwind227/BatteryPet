@@ -6,6 +6,8 @@ using System.Text.RegularExpressions;
 
 namespace BatteryPet;
 
+sealed record VerifiedDownload(string Tag, string Path, string Sha256, long Length, long LastWriteUtcTicks);
+
 sealed record ReleaseInfo(string Tag, Version Version, string? Sha256)
 {
     internal string FileName => $"BatteryPet-v{Version}-Setup.exe";
@@ -130,5 +132,21 @@ static class ReleaseUpdates
             return path;
         }
         finally { if (File.Exists(temp)) File.Delete(temp); }
+    }
+
+    internal static VerifiedDownload SnapshotVerified(ReleaseInfo release, string path)
+    {
+        var info = new FileInfo(path);
+        return new(release.Tag, path, release.Sha256!, info.Length, info.LastWriteTimeUtc.Ticks);
+    }
+
+    internal static bool MatchesVerified(VerifiedDownload? cached, ReleaseInfo release, string folder)
+    {
+        if (cached == null || cached.Tag != release.Tag || release.Sha256 == null) return false;
+        if (!cached.Sha256.Equals(release.Sha256, StringComparison.OrdinalIgnoreCase)) return false;
+        string expectedPath = Path.Combine(folder, release.FileName);
+        if (!cached.Path.Equals(expectedPath, StringComparison.OrdinalIgnoreCase) || !File.Exists(cached.Path)) return false;
+        var info = new FileInfo(cached.Path);
+        return info.Length == cached.Length && info.LastWriteTimeUtc.Ticks == cached.LastWriteUtcTicks;
     }
 }

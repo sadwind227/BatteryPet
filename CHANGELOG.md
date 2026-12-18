@@ -1,3 +1,10 @@
+# v0.9.1 — 核心更新与后台占用优化 / Update checks and background performance fixes
+
+- 更新检查：新增已验证安装包快照缓存（大小、修改时间、摘要），定时后台检查跳过 ~68 MB 重复哈希；关闭自动下载不再误触发检查；更新开关纳入设置页 `Sync()`，并修复示例图缺失时事件绑定与开关禁用态绘制。
+- 桌宠与后台占用：移除悬停移动时的即时全量重绘（解决高回报率鼠标悬停 CPU 飙升），拖动重绘节流至 16ms；关闭动画且无交互时停止 50ms 定时器；静态电量气泡改为按需绘制并由独立定时器收起；`AlphaWindow` 复用后台 `Bitmap` 表面；移除菜单/滚轮重复写盘，滑块调整防抖保存。
+- 托盘与刷新生命周期：结果合并改为字典 O(N+M)；面板隐藏时跳过控件重排，打开时补齐；托盘图标按参数缓存复用，右键菜单仅创建一次（避免 60 秒刷新顶关已打开的菜单），单设备刷新只更新目标托盘；移除退出时同步释放 `CancellationTokenSource` 的竞态并补齐菜单与图标释放；缓存 `Ui.Font`/`Ui.DrawFont` 字体句柄。
+- 采集与进程稳定性：蓝牙子进程超时后补齐 2 秒有界退出与管道排空防死锁；区分 HID 与适配组件超时提示；`NativeHid` 复用 `ioEvent`/`overlapped` 并忽略 `&col` 大小写；`RogOmni` 使用去重接口列表防止重复路径异常。
+
 # v0.9.0 — 多品牌适配与更新提醒 / Device support and update checks
 
 - 新增雷蛇 Viper Ultimate、ATK、迈从 K7 V2 Ultra+、ROG Omni 和更多罗技 LIGHTSPEED 接收器的实验支持。覆盖 17 组 VID/PID，另收录 17 个 ROG 配对子设备 PID。

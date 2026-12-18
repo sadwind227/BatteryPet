@@ -31,6 +31,9 @@ interface IAdapterTransport : IDisposable
 sealed partial class NativeHid : IHidSession, ILogitechTransport, IAdapterTransport
 {
     readonly SafeFileHandle handle;
+    readonly IntPtr ioEvent;
+    readonly IntPtr overlapped;
+    bool disposed;
     public readonly Caps Capabilities;
     [StructLayout(LayoutKind.Sequential)] struct InterfaceData { public int Size; public Guid Class; public uint Flags; public IntPtr Reserved; }
     [StructLayout(LayoutKind.Sequential)] struct Attributes { public int Size; public ushort Vid, Pid, Version; }
@@ -59,6 +62,7 @@ sealed partial class NativeHid : IHidSession, ILogitechTransport, IAdapterTransp
     [DllImport("kernel32.dll", SetLastError = true)] static extern bool GetOverlappedResult(SafeFileHandle handle, IntPtr overlapped, out int transferred, bool wait);
     [DllImport("kernel32.dll", SetLastError = true)] static extern bool CancelIoEx(SafeFileHandle handle, IntPtr overlapped);
     [DllImport("kernel32.dll", SetLastError = true)] static extern IntPtr CreateEventW(IntPtr attrs, bool manual, bool initial, IntPtr name);
+    [DllImport("kernel32.dll", SetLastError = true)] static extern bool ResetEvent(IntPtr handle);
     [DllImport("kernel32.dll")] static extern uint WaitForSingleObject(IntPtr handle, uint milliseconds);
     [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr handle);
     static Exception Error(string action) => new Win32Exception(Marshal.GetLastWin32Error(), action);
@@ -75,7 +79,7 @@ sealed partial class NativeHid : IHidSession, ILogitechTransport, IAdapterTransp
     }
     static HidInterface Inspect(string path)
     {
-        string group = path.Split("&col")[0]; var match = Regex.Match(path, "vid_([0-9a-f]{4})&pid_([0-9a-f]{4})", RegexOptions.IgnoreCase);
+        int col = path.IndexOf("&col", StringComparison.OrdinalIgnoreCase); string group = col >= 0 ? path[..col] : path; var match = Regex.Match(path, "vid_([0-9a-f]{4})&pid_([0-9a-f]{4})", RegexOptions.IgnoreCase);
         int vid = match.Success ? Convert.ToInt32(match.Groups[1].Value, 16) : 0, pid = match.Success ? Convert.ToInt32(match.Groups[2].Value, 16) : 0;
         using var h = CreateFileW(path, 0, 3, IntPtr.Zero, 3, 0, IntPtr.Zero);
         if (h.IsInvalid) return new(path, vid, pid, 0, 0, 0, 0, 0, 0, "", "", group, Error("无法读取接口信息").Message);
@@ -114,32 +118,41 @@ sealed partial class NativeHid : IHidSession, ILogitechTransport, IAdapterTransp
     {
         handle = CreateFileW(path, 0x80000000u | (write ? 0x40000000u : 0), 3, IntPtr.Zero, 3, 0x40000000, IntPtr.Zero);
         if (handle.IsInvalid) { var error = Error("无法打开 HID 接口"); handle.Dispose(); throw error; }
-        try { Capabilities = ReadCaps(handle); } catch { handle.Dispose(); throw; }
+        try
+        {
+            Capabilities = ReadCaps(handle);
+            ioEvent = CreateEventW(IntPtr.Zero, true, false, IntPtr.Zero);
+            if (ioEvent == IntPtr.Zero) throw Error("无法创建 HID 事件");
+            overlapped = Marshal.AllocHGlobal(Marshal.SizeOf<Overlapped>());
+        }
+        catch { Dispose(); throw; }
     }
     byte[]? Transfer(byte[] buffer, bool write, int milliseconds)
     {
-        IntPtr memory = Marshal.AllocHGlobal(buffer.Length), ov = Marshal.AllocHGlobal(Marshal.SizeOf<Overlapped>());
-        IntPtr ev = CreateEventW(IntPtr.Zero, true, false, IntPtr.Zero);
+        IntPtr memory = Marshal.AllocHGlobal(buffer.Length);
+
         try
         {
-            if (ev == IntPtr.Zero) throw Error("无法创建 HID 事件");
-            Marshal.Copy(buffer, 0, memory, buffer.Length); Marshal.StructureToPtr(new Overlapped { Event = ev }, ov, false);
-            bool ok = write ? WriteFile(handle, memory, buffer.Length, out _, ov) : ReadFile(handle, memory, buffer.Length, out _, ov);
+            ResetEvent(ioEvent);
+            Marshal.Copy(buffer, 0, memory, buffer.Length); Marshal.StructureToPtr(new Overlapped { Event = ioEvent }, overlapped, false);
+            bool ok = write ? WriteFile(handle, memory, buffer.Length, out _, overlapped) : ReadFile(handle, memory, buffer.Length, out _, overlapped);
+
+
             if (!ok && Marshal.GetLastWin32Error() != 997) throw Error("HID 报告读写失败");
             if (!ok)
             {
-                uint state = WaitForSingleObject(ev, (uint)milliseconds);
+                uint state = WaitForSingleObject(ioEvent, (uint)milliseconds);
                 if (state != 0)
                 {
-                    CancelIoEx(handle, ov); GetOverlappedResult(handle, ov, out _, true); // Drain before freeing native memory.
+                    CancelIoEx(handle, overlapped); GetOverlappedResult(handle, overlapped, out _, true); // Drain before freeing native memory.
                     if (state == 258) return null;
                     throw new IOException("HID 等待失败");
                 }
             }
-            if (!GetOverlappedResult(handle, ov, out int count, false)) throw Error("HID 完成失败");
+            if (!GetOverlappedResult(handle, overlapped, out int count, false)) throw Error("HID 完成失败");
             var result = new byte[count]; Marshal.Copy(memory, result, 0, count); return result;
         }
-        finally { if (ev != IntPtr.Zero) CloseHandle(ev); Marshal.FreeHGlobal(ov); Marshal.FreeHGlobal(memory); }
+        finally { Marshal.FreeHGlobal(memory); }
     }
     public byte[]? Read(int timeout = 100) => Capabilities.InputLength == 0 ? null : Transfer(new byte[Capabilities.InputLength], false, timeout);
     public void Write(byte[] report)
@@ -153,7 +166,14 @@ sealed partial class NativeHid : IHidSession, ILogitechTransport, IAdapterTransp
         var result = new byte[length]; result[0] = (byte)id;
         if (!HidD_GetFeature(handle, result, length)) throw Error("HID Feature 读取失败"); return result;
     }
-    public void Dispose() => handle.Dispose();
+    public void Dispose()
+    {
+        if (disposed) return;
+        disposed = true;
+        if (overlapped != IntPtr.Zero) Marshal.FreeHGlobal(overlapped);
+        if (ioEvent != IntPtr.Zero) CloseHandle(ioEvent);
+        handle.Dispose();
+    }
 }
 
 static class NativeLogitech

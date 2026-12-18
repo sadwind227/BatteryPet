@@ -86,7 +86,7 @@ static class IconPreview
         using var sheet = new Bitmap(800, 400); sheet.SetResolution(96, 96); using var g = Graphics.FromImage(sheet);
         g.Clear(Ui.Background);
         int?[] samples = { 0, 8, 18, 50, 86, 99, 100, null };
-        using var label = Ui.DrawFont(9); using var title = Ui.DrawFont(12, FontStyle.Bold);
+        var label = Ui.DrawFont(9); var title = Ui.DrawFont(12, FontStyle.Bold);
         Ui.Text(g, "像素数字托盘 · 实际尺寸与 4 倍放大", title, Ui.Ink, new(18, 6, 750, 28));
         var report = new List<string> { $"本机小图标尺寸：{SystemInformation.SmallIconSize.Width}px" };
         for (int row = 0; row < 3; row++)

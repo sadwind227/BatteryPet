@@ -168,17 +168,17 @@ static class NativeProcess
         int ExitCode { get; }
         void Kill();
     }
-    public static async Task<JsonElement> Json(IEnumerable<string> args, TimeSpan timeout, CancellationToken cancellationToken, Action<Process?>? track = null)
+    public static async Task<JsonElement> Json(IEnumerable<string> args, TimeSpan timeout, CancellationToken cancellationToken, Action<Process?>? track = null, string timeoutMessage = "读取组件超时，未启用新适配")
     {
         cancellationToken.ThrowIfCancellationRequested();
         var start = new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, "BatteryPet.exe")) { WorkingDirectory = AppContext.BaseDirectory, UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true, StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8 };
         foreach (var arg in args) start.ArgumentList.Add(arg);
         using var process = new Process { StartInfo = start };
         process.Start(); track?.Invoke(process);
-        try { return await Read(new Component(process), timeout, cancellationToken); }
+        try { return await Read(new Component(process), timeout, cancellationToken, timeoutMessage); }
         finally { track?.Invoke(null); }
     }
-    internal static async Task<JsonElement> Read(IComponentProcess component, TimeSpan timeout, CancellationToken cancellationToken)
+    internal static async Task<JsonElement> Read(IComponentProcess component, TimeSpan timeout, CancellationToken cancellationToken, string timeoutMessage = "读取组件超时，未启用新适配")
     {
         using (component)
         using (var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
@@ -204,7 +204,7 @@ static class NativeProcess
                 try { await component.WaitForExitAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(2)); } catch (TimeoutException) { }
                 try { await Task.WhenAll(output, errors).WaitAsync(TimeSpan.FromSeconds(2)); } catch (TimeoutException) { }
                 cancellationToken.ThrowIfCancellationRequested();
-                throw new TimeoutException("读取组件超时，未启用新适配");
+                throw new TimeoutException(timeoutMessage);
             }
             string data = await output, error = await errors;
             if (component.ExitCode != 0) throw new IOException("读取组件退出：" + component.ExitCode + " " + error[..Math.Min(error.Length, 200)]);

@@ -9,6 +9,7 @@ sealed class SettingsPage : FlowLayoutPanel
     readonly Action applyRefresh;
     readonly Action<bool>? setAutoStart;
     readonly SeaSwitch autoStart = new("登录 Windows 时自动启动"), silent = new("静默启动：仅驻留托盘"), sound = new("启用桌宠点击音效");
+    readonly SeaSwitch checkUpdates = new("启动时及每 6 小时检查更新"), downloadUpdates = new("自动下载安装包，手动安装");
     readonly Label imageLabel, soundLabel;
     readonly NumericUpDown refreshSeconds = new() { Minimum = 30, Maximum = 3600, Increment = 30, Width = 110, BorderStyle = BorderStyle.FixedSingle, ForeColor = Ui.Ink, BackColor = Ui.Card, Font = Ui.Font(11), TextAlign = HorizontalAlignment.Center };
     readonly ClickAudio previewAudio = new();
@@ -32,17 +33,18 @@ sealed class SettingsPage : FlowLayoutPanel
         refreshSeconds.BringToFront();
 
         var updates = Card("GitHub 版本更新", 205);
-        var check = new SeaSwitch("启动时及每 6 小时检查更新") { Location = new(20, 42), Width = 340, Checked = prefs.CheckUpdates };
-        var download = new SeaSwitch("自动下载安装包，手动安装") { Location = new(20, 78), Width = 340, Checked = prefs.DownloadUpdates, Enabled = check.Checked };
+        checkUpdates.Location = new(20, 42); checkUpdates.Width = 340; checkUpdates.Checked = prefs.CheckUpdates;
+        downloadUpdates.Location = new(20, 78); downloadUpdates.Width = 340; downloadUpdates.Checked = prefs.DownloadUpdates; downloadUpdates.Enabled = checkUpdates.Checked;
         var now = new SeaButton("检查更新") { Location = new(20, 118) };
         var folder = new SeaButton("打开更新目录") { Location = new(156, 118) };
-        updates.Controls.AddRange([check, download, now, folder, Note("仅访问 GitHub 发布信息，不上传设备数据。升级保留本地适配、验证记录和个人设置。", 20, 166)]);
-        check.CheckedChanged += (_, _) =>
+        updates.Controls.AddRange([checkUpdates, downloadUpdates, now, folder, Note("仅访问 GitHub 发布信息，不上传设备数据。升级保留本地适配、验证记录和个人设置。", 20, 166)]);
+        checkUpdates.CheckedChanged += (_, _) =>
         {
-            prefs.CheckUpdates = download.Enabled = check.Checked;
+            if (syncing) return;
+            prefs.CheckUpdates = downloadUpdates.Enabled = checkUpdates.Checked;
             updatePreferences?.Invoke();
         };
-        download.CheckedChanged += (_, _) => { prefs.DownloadUpdates = download.Checked; updatePreferences?.Invoke(); };
+        downloadUpdates.CheckedChanged += (_, _) => { if (!syncing) { prefs.DownloadUpdates = downloadUpdates.Checked; updatePreferences?.Invoke(); } };
         now.Click += (_, _) => checkRelease?.Invoke();
         folder.Click += (_, _) => App.ShowUpdateLocation();
 
@@ -53,17 +55,20 @@ sealed class SettingsPage : FlowLayoutPanel
         var sample = new SeaButton("使用随附角色") { Location = new(292, 75) };
         picture.Controls.Add(importImage); picture.Controls.Add(resetImage);
         string samplePath = Path.Combine(AppContext.BaseDirectory, "Examples", "CustomPet", "batterypet-pet.png");
-        if (File.Exists(samplePath)) picture.Controls.Add(sample);
-        else sample.Dispose();
-        sample.Click += (_, _) =>
+        if (File.Exists(samplePath))
         {
-            string path = Path.Combine(AppContext.BaseDirectory, "Examples", "CustomPet", "batterypet-pet.png");
-            try
+            picture.Controls.Add(sample);
+            sample.Click += (_, _) =>
             {
-                prefs.PetImagePath = AssetStore.ImportImage(path); prefs.PetImageName = "BatteryPet 鲸鱼女仆（示例）"; apply(); Sync();
-            }
-            catch (Exception e) { MessageBox.Show(FindForm(), "示例图片不可用：" + e.Message, "电量桌宠", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
-        };
+                string path = Path.Combine(AppContext.BaseDirectory, "Examples", "CustomPet", "batterypet-pet.png");
+                try
+                {
+                    prefs.PetImagePath = AssetStore.ImportImage(path); prefs.PetImageName = "BatteryPet 鲸鱼女仆（示例）"; apply(); Sync();
+                }
+                catch (Exception e) { MessageBox.Show(FindForm(), "示例图片不可用：" + e.Message, "电量桌宠", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
+            };
+        }
+        else sample.Dispose();
         picture.Controls.Add(Note("支持透明 PNG、JPG、GIF 动图、BMP；文件会复制保存，单个不超过 20 MB。", 20, 122));
         importImage.Click += (_, _) => ChooseImage();
         resetImage.Click += (_, _) => { prefs.PetImagePath = ""; prefs.PetImageName = ""; apply(); Sync(); };
@@ -117,6 +122,7 @@ sealed class SettingsPage : FlowLayoutPanel
     public void Sync()
     {
         syncing = true; autoStart.Checked = prefs.AutoStart; silent.Checked = prefs.SilentStart; sound.Checked = prefs.ClickSoundEnabled;
+        checkUpdates.Checked = prefs.CheckUpdates; downloadUpdates.Checked = prefs.DownloadUpdates; downloadUpdates.Enabled = prefs.CheckUpdates;
         refreshSeconds.Value = Math.Clamp(prefs.RefreshSeconds, 30, 3600);
         imageLabel.Text = string.IsNullOrEmpty(prefs.PetImagePath) ? "内置小鲸鱼" : File.Exists(prefs.PetImagePath) ? "已导入：" + prefs.PetImageName : "图片文件不可用，桌宠已回退至内置角色";
         soundLabel.Text = SoundName(); syncing = false;

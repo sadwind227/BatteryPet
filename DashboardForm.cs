@@ -10,8 +10,9 @@ static class Ui
         Ink = Color.FromArgb(30, 55, 64), Muted = Color.FromArgb(112, 133, 139),
         Accent = Color.FromArgb(83, 195, 168), AccentDark = Color.FromArgb(27, 126, 110),
         Line = Color.FromArgb(224, 234, 233), Soft = Color.FromArgb(231, 245, 240);
-    public static Font Font(float size, FontStyle style = FontStyle.Regular) => new("Microsoft YaHei UI", size, style);
-    public static Font DrawFont(float size, FontStyle style = FontStyle.Regular) => new("Microsoft YaHei UI", size * 96 / 72, style, GraphicsUnit.Pixel);
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<(float Size, FontStyle Style, GraphicsUnit Unit), Font> Fonts = new();
+    public static Font Font(float size, FontStyle style = FontStyle.Regular) => Fonts.GetOrAdd((size, style, GraphicsUnit.Point), k => new("Microsoft YaHei UI", k.Size, k.Style, k.Unit));
+    public static Font DrawFont(float size, FontStyle style = FontStyle.Regular) => Fonts.GetOrAdd((size * 96 / 72, style, GraphicsUnit.Pixel), k => new("Microsoft YaHei UI", k.Size, k.Style, k.Unit));
     public static GraphicsPath Round(RectangleF r, float radius)
     {
         float d = Math.Min(radius * 2, Math.Min(r.Width, r.Height)); var p = new GraphicsPath();
@@ -87,9 +88,9 @@ sealed class SeaSwitch : CheckBox
         e.Graphics.Clear(Parent?.BackColor ?? Ui.Card); e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
         float scale = DeviceDpi / 96f;
         using var path = Ui.Round(new RectangleF(0, 6 * scale, 34 * scale, 20 * scale), 10 * scale);
-        using var fill = new SolidBrush(Checked ? Ui.Accent : Ui.Line); e.Graphics.FillPath(fill, path);
-        e.Graphics.FillEllipse(Brushes.White, (Checked ? 17 : 3) * scale, 9 * scale, 14 * scale, 14 * scale);
-        TextRenderer.DrawText(e.Graphics, Text, Font, new Rectangle((int)(44 * scale), 0, Width - (int)(44 * scale), Height), Ui.Ink, TextFormatFlags.VerticalCenter | TextFormatFlags.Left);
+        using var fill = new SolidBrush(!Enabled ? Ui.Line : Checked ? Ui.Accent : Ui.Line); e.Graphics.FillPath(fill, path);
+        e.Graphics.FillEllipse(Enabled ? Brushes.White : Brushes.WhiteSmoke, (Checked ? 17 : 3) * scale, 9 * scale, 14 * scale, 14 * scale);
+        TextRenderer.DrawText(e.Graphics, Text, Font, new Rectangle((int)(44 * scale), 0, Width - (int)(44 * scale), Height), Enabled ? Ui.Ink : Ui.Muted, TextFormatFlags.VerticalCenter | TextFormatFlags.Left);
         if (Focused) ControlPaint.DrawFocusRectangle(e.Graphics, Rectangle.Inflate(ClientRectangle, -1, -1));
     }
 }
@@ -200,7 +201,7 @@ sealed class DeviceCard : RoundedPanel
         }
         float s = DeviceDpi / 96f; var g = e.Graphics; var saved = g.Save(); g.ScaleTransform(s, s);
         float width = Width / s - 310;
-        using var title = Ui.DrawFont(12, FontStyle.Bold); using var small = Ui.DrawFont(8.5f); using var number = Ui.DrawFont(35, FontStyle.Bold);
+        var title = Ui.DrawFont(12, FontStyle.Bold); var small = Ui.DrawFont(8.5f); var number = Ui.DrawFont(35, FontStyle.Bold);
         Ui.Text(g, model.Name, title, Ui.Ink, new(24, 20, width - 8, 28));
         string state = model.Detail.Length > 0 ? model.Detail : model.Fresh ? (model.Charging ? "充电中" : "已连接") : "读取失败 · 保留上次读数";
         Ui.Text(g, $"{(model.Fresh ? "●" : "○")}  {model.Connection} · {state}", small, model.Fresh ? Ui.AccentDark : Ui.Muted, new(25, 54, width, 24));
@@ -230,7 +231,7 @@ sealed class WhalePreview : RoundedPanel
         var pictureBounds = new Rectangle(((int)(Width / s) - w) / 2, 74, w, w * 3 / 4);
         if (image != null) image.Draw(e.Graphics, pictureBounds, 0, false);
         else PetRenderer.Draw(e.Graphics, pictureBounds, prefs.PetTheme, 1, true, false, 0, PointF.Empty);
-        using var title = Ui.DrawFont(11, FontStyle.Bold); using var small = Ui.DrawFont(8.5f);
+        var title = Ui.DrawFont(11, FontStyle.Bold); var small = Ui.DrawFont(8.5f);
         Ui.Text(e.Graphics, image != null ? "自定义桌宠" : "小鲸鱼", title, Ui.Ink, new(0, 24, Width / s, 30), StringAlignment.Center);
         Ui.Text(e.Graphics, $"{(image != null ? "导入图片" : prefs.PetTheme)} · {prefs.PetSize}%", small, Ui.AccentDark, new(0, 265, Width / s, 25), StringAlignment.Center);
         Ui.Text(e.Graphics, "平时安静陪伴", small, Ui.Muted, new(0, 306, Width / s, 24), StringAlignment.Center);
@@ -262,6 +263,7 @@ sealed class DashboardForm : Form
     readonly FlowLayoutPanel listTools;
     readonly CheckBox showHidden = new() { Text = "查看隐藏设备", AutoSize = true };
     readonly Label listSummary = new() { AutoSize = true, ForeColor = Ui.Muted };
+    readonly System.Windows.Forms.Timer sizeDebounce = new() { Interval = 120 };
     List<DeviceView> currentDevices = new();
     bool syncing;
     public DashboardForm(Preferences prefs, Action refresh, Action toggle, Action apply, Action applyRefresh, Action<string> focus, Action<string, bool> changeDevice, Action<bool>? setAutoStart = null, Func<bool>? actualPetVisible = null, Action? checkRelease = null, Action? updatePreferences = null)
@@ -298,7 +300,7 @@ sealed class DashboardForm : Form
         var tips = new ToolTip();
         tips.SetToolTip(autoHide, "包含 Windows 保留读数、暂未确认在线的蓝牙设备。");
         tips.SetToolTip(showHidden, "查看手动隐藏的设备并恢复。隐藏只影响列表，不改变托盘和提醒。");
-        Disposed += (_, _) => tips.Dispose();
+        Disposed += (_, _) => { tips.Dispose(); sizeDebounce.Dispose(); };
         foreach (Control item in listTools.Controls) item.Margin = new(4, 8, 18, 8);
         autoHide.CheckedChanged += (_, _) => { prefs.HideInactiveBluetooth = !autoHide.Checked; apply(); ArrangeDevices(); };
         showHidden.CheckedChanged += (_, _) => ArrangeDevices();
@@ -340,8 +342,11 @@ sealed class DashboardForm : Form
         duration = new NumericUpDown { Minimum = 3, Maximum = 15, Width = 62, BorderStyle = BorderStyle.FixedSingle }; timeRow.Controls.Add(duration); timeRow.Controls.Add(new Label { Text = "秒", AutoSize = true, Padding = new(2, 4, 0, 0), ForeColor = Ui.Muted }); stack.Controls.Add(timeRow);
         animate = new SeaSwitch("呼吸与眨眼动画"); topmost = new SeaSwitch("保持在其他窗口上方"); stack.Controls.Add(animate); stack.Controls.Add(topmost);
         stack.Controls.Add(new Label { Text = "左键查看电量 · 按住拖动\n右键打开菜单 · Ctrl + 滚轮缩放", AutoSize = true, ForeColor = Ui.Muted, Font = Ui.Font(8), Padding = new(0, 8, 0, 0) });
+        sizeDebounce.Tick += (_, _) => { sizeDebounce.Stop(); apply(); };
         showPet.CheckedChanged += (_, _) => { if (!syncing) toggle(); };
-        sizeSlider.ValueChanged += (_, _) => { if (!syncing) { prefs.PetSize = sizeSlider.Value; apply(); } };
+        sizeSlider.ValueChanged += (_, _) => { if (!syncing) { prefs.PetSize = sizeSlider.Value; sizeText.Text = prefs.PetSize + "%"; preview.Invalidate(); sizeDebounce.Stop(); sizeDebounce.Start(); } };
+        sizeSlider.MouseUp += (_, _) => { if (sizeDebounce.Enabled) { sizeDebounce.Stop(); apply(); } };
+        FormClosing += (_, _) => { if (sizeDebounce.Enabled) { sizeDebounce.Stop(); apply(); } };
         theme.SelectedIndexChanged += (_, _) => { if (!syncing) { prefs.PetTheme = theme.Text; apply(); } };
         duration.ValueChanged += (_, _) => { if (!syncing) { prefs.BubbleSeconds = (int)duration.Value; apply(); } };
         animate.CheckedChanged += (_, _) => { if (!syncing) { prefs.PetAnimate = animate.Checked; apply(); } };

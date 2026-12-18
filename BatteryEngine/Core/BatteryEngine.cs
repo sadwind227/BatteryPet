@@ -61,7 +61,8 @@ static class BatteryEngine
             result = NativeLogitech.Scan(all, target, open);
             notes.Add(result.message);
         }
-        foreach (var h in all.DistinctBy(h => h.Path, StringComparer.OrdinalIgnoreCase))
+        var unique = all.DistinctBy(h => h.Path, StringComparer.OrdinalIgnoreCase).ToList();
+        foreach (var h in unique)
         {
             if (!Catalog.TryGetValue((h.Vid,h.Pid), out var p) || p.Protocol == "hidpp" || !p.Matches(h)) continue;
             var key = Key(h);
@@ -69,7 +70,7 @@ static class BatteryEngine
             try
             {
                 if (p.Protocol == "omni")
-                    RogOmni.Collect(all, h, p, open, target, result, notes);
+                    RogOmni.Collect(unique, h, p, open, target, result, notes);
                 else
                 {
                     using var session = open(h);

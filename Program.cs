@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+﻿// SPDX-License-Identifier: MIT
 // Copyright (c) 2026 sadwind227
 using System.Diagnostics;
 using System.Drawing.Drawing2D;
@@ -174,6 +174,7 @@ sealed class RefreshPump
         finally { Busy = false; ActiveTarget = null; }
     }
 }
+readonly record struct TrayIconKey(int? Percent, int Threshold, string Style, bool Fresh, bool Charging, int Size);
 sealed class DeviceState
 {
     public Reading Reading = new();
@@ -185,6 +186,7 @@ sealed class DeviceState
     public bool Alerted;
     public NotifyIcon Tray = new();
     public Icon? Icon;
+    public TrayIconKey? IconKey;
 
     public string TimeText()
     {
@@ -216,20 +218,42 @@ static class RefreshResults
         DateTimeOffset now, Func<Reading, DeviceState> create, Action<string, DeviceState> observed)
     {
         string? target = request.DeviceId;
-        var accepted = result.devices.Where(r => r.percent is >= 0 and <= 100 && (target == null || r.id == target)).ToList();
-        result.attemptedDeviceIds = target == null ? devices.Keys.Concat(accepted.Select(r => r.id)).Distinct().ToList() : new() { target };
+        var byId = new Dictionary<string, Reading>(StringComparer.Ordinal);
+        foreach (var r in result.devices)
+        {
+            if (r.percent is not (>= 0 and <= 100) || (target != null && r.id != target)) continue;
+            if (!byId.TryGetValue(r.id, out var existing) || (!existing.fresh && r.fresh)) byId[r.id] = r;
+        }
+        result.attemptedDeviceIds = target == null ? devices.Keys.Concat(byId.Keys).Distinct().ToList() : new() { target };
         result.outcomes.Clear();
         foreach (var id in result.attemptedDeviceIds)
         {
-            var reading = accepted.FirstOrDefault(r => r.id == id);
-            result.outcomes[id] = reading == null ? "unavailable" : reading.fresh ? "success" : "online-unknown";
-            if (devices.TryGetValue(id, out var previous)) previous.ApplyFailure(now, result.deviceErrors.GetValueOrDefault(id, result.message));
+            if (byId.TryGetValue(id, out var read))
+            {
+                result.outcomes[id] = read.fresh ? "success" : "online-unknown";
+                if (!devices.TryGetValue(id, out var state)) devices.Add(id, state = create(read));
+                state.ApplyReading(read, now);
+                observed(id, state);
+            }
+            else
+            {
+                result.outcomes[id] = "unavailable";
+                if (devices.TryGetValue(id, out var previous)) previous.ApplyFailure(now, result.deviceErrors.GetValueOrDefault(id, result.message));
+            }
         }
-        foreach (var read in accepted)
+
+
+
         {
-            if (!devices.TryGetValue(read.id, out var state)) devices.Add(read.id, state = create(read));
-            state.ApplyReading(read, now);
-            observed(read.id, state);
+
+
+
+        }
+
+        {
+
+
+
         }
     }
 }
@@ -271,6 +295,7 @@ sealed partial class App : ApplicationContext
         if (demo) config = Path.Combine(Path.GetDirectoryName(config)!, "settings-demo.json");
         try { prefs = JsonSerializer.Deserialize<Preferences>(File.ReadAllText(config)) ?? new(); }
         catch { prefs = new(); }
+        lastCheckUpdates = prefs.CheckUpdates; lastDownloadUpdates = prefs.DownloadUpdates;
         if (!demo) { try { prefs.AutoStart = StartupRegistration.IsEnabled(); } catch { prefs.AutoStart = false; } }
         var startup = StartupPolicy.Resolve(prefs, forcedSilent, demo);
         _ = dispatcher.Handle;
@@ -336,13 +361,15 @@ sealed partial class App : ApplicationContext
         catch (Exception e) { MessageBox.Show("无法更改开机启动设置：" + e.Message, "电量桌宠", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
         panel?.SyncAppearance();
     }
-    void TogglePet() { prefs.Pet = !pet.Visible; if (prefs.Pet) pet.Show(); else pet.Hide(); Save(); panel?.SyncAppearance(); manager.ContextMenuStrip?.Dispose(); manager.ContextMenuStrip = CommonMenu(); foreach (var pair in devices) UpdateTray(pair.Key, pair.Value); }
+    void TogglePet() { prefs.Pet = !pet.Visible; if (prefs.Pet) pet.Show(); else pet.Hide(); Save(); panel?.SyncAppearance(); }
     ContextMenuStrip CommonMenu()
     {
         var menu = new ContextMenuStrip { Renderer = new SeaMenuRenderer() };
         menu.Items.Add("打开设备面板", null, (_, _) => OpenPanel());
         menu.Items.Add("刷新全部", null, (_, _) => Refresh());
-        menu.Items.Add(new ToolStripMenuItem("显示桌宠", null, (_, _) => TogglePet()) { Checked = pet.Visible });
+        var showPetItem = new ToolStripMenuItem("显示桌宠", null, (_, _) => TogglePet());
+        menu.Items.Add(showPetItem);
+        menu.Opening += (_, _) => showPetItem.Checked = pet.Visible;
         menu.Items.Add("检查更新", null, (_, _) => CheckRelease(true));
         menu.Items.Add("打开更新目录", null, (_, _) => ShowUpdateLocation());
         menu.Items.Add("退出", null, (_, _) => ExitThread());
@@ -385,25 +412,52 @@ sealed partial class App : ApplicationContext
             }, (id, state) => CheckAlert(state, Settings(id)));
             message = result.message;
             ProviderRunner.Log(JsonSerializer.Serialize(result));
-            foreach (var pair in devices) UpdateTray(pair.Key, pair.Value);
+            if (target == null) { foreach (var pair in devices) UpdateTray(pair.Key, pair.Value); }
+            else if (devices.TryGetValue(target, out var targetState)) UpdateTray(target, targetState);
         }
         catch (Exception e) { ProviderRunner.Log(e.ToString()); if (!closing) { message = e.Message; foreach (var pair in devices.Where(p => target == null || p.Key == target)) { pair.Value.ApplyFailure(DateTimeOffset.UtcNow, e.Message); UpdateTray(pair.Key, pair.Value); } } }
-        finally { worker = null; if (!closing) { UpdatePanel(); pet.DataChanged(); } }
+        finally { worker = null; if (!closing && pump.HasWork) { UpdatePanel(); pet.DataChanged(); } }
     }
     void UpdateTray(string id, DeviceState state)
     {
         var s = Settings(id); var r = state.Reading;
-        var old = state.Icon;
-        state.Icon = PixelIcon.Create(r.percent, s.Threshold, s.Style, state.Fresh, r.charging);
-        state.Tray.Icon = state.Icon; old?.Dispose(); state.Tray.Visible = s.Show;
+        var key = new TrayIconKey(r.percent, s.Threshold, s.Style, state.Fresh, r.charging, Math.Clamp(SystemInformation.SmallIconSize.Width, 16, 64));
+        if (state.Icon == null || state.IconKey != key)
+        {
+            var old = state.Icon;
+            state.Icon = PixelIcon.Create(r.percent, s.Threshold, s.Style, state.Fresh, r.charging);
+            state.Tray.Icon = state.Icon;
+            state.IconKey = key;
+            old?.Dispose();
+        }
+        state.Tray.Visible = s.Show;
+
+
         string text = $"{r.name} · {r.percent}% · {state.StatusText()} · {state.TimeText()}";
-        state.Tray.Text = text[..Math.Min(text.Length, 63)];
-        state.Tray.ContextMenuStrip?.Dispose();
-        var menu = CommonMenu();
-        menu.Items.Insert(0, new ToolStripMenuItem("在桌宠中显示此设备", null, (_, _) => { focused = id; pet.DataChanged(); }));
-        var styles = new ToolStripMenuItem("图标样式");
-        foreach (var style in new[] { "数字", "圆环", "电池" }) styles.DropDownItems.Add(new ToolStripMenuItem(style, null, (_, _) => { s.Style = style; Save(); UpdateTray(id, state); UpdatePanel(); }) { Checked = s.Style == style });
-        menu.Items.Insert(0, styles); state.Tray.ContextMenuStrip = menu;
+        string trimmed = text[..Math.Min(text.Length, 63)];
+        if (state.Tray.Text != trimmed) state.Tray.Text = trimmed;
+        if (state.Tray.ContextMenuStrip == null)
+        {
+            var menu = CommonMenu();
+            menu.Items.Insert(0, new ToolStripMenuItem("在桌宠中显示此设备", null, (_, _) => { focused = id; pet.DataChanged(); }));
+            var styles = new ToolStripMenuItem("图标样式");
+            var styleItems = new List<ToolStripMenuItem>();
+            foreach (var style in new[] { "数字", "圆环", "电池" })
+            {
+                var item = new ToolStripMenuItem(style, null, (_, _) => { Settings(id).Style = style; Save(); UpdateTray(id, state); UpdatePanel(); });
+                styleItems.Add(item);
+                styles.DropDownItems.Add(item);
+            }
+            menu.Opening += (_, _) => { string current = Settings(id).Style; foreach (var item in styleItems) item.Checked = item.Text == current; };
+            menu.Items.Insert(0, styles);
+            state.Tray.ContextMenuStrip = menu;
+        }
+
+
+
+
+
+
     }
     PetSnapshot PetReading()
     {
@@ -422,21 +476,27 @@ sealed partial class App : ApplicationContext
                 SetAutoStart, () => pet.Visible, () => CheckRelease(true), UpdatePreferences);
             panel.FormClosing += (_, e) => { if (!closing) { e.Cancel = true; panel.Hide(); } };
         }
-        UpdatePanel(); panel.Show(); panel.Activate();
+        SyncPanel(); panel.Show(); panel.Activate();
     }
-    void UpdatePanel()
+    void SyncPanel()
     {
         panel?.SetDevices(devices.Select(p => new DeviceView(p.Key, p.Value.Reading.name,
             p.Value.Reading.percent, p.Value.Fresh, p.Value.Reading.charging, p.Value.Updated,
             focused == p.Key, Settings(p.Key), p.Value.Reading.connection, p.Value.StatusText(), p.Value.TimeText())).ToList(), message, pump.Busy, demo);
     }
+    void UpdatePanel()
+    {
+        if (panel == null) return;
+        if (!panel.Visible) return;
+        SyncPanel();
+    }
     protected override void ExitThreadCore()
     {
         closing = true; updateTimer.Dispose(); pump.Cancel(); timer.Stop(); timer.Dispose();
-        shutdown.Cancel(); shutdown.Dispose();
+        shutdown.Cancel();
         try { if (worker is { HasExited: false }) worker.Kill(true); } catch { }
-        SavePosition(); foreach (var d in devices.Values) { d.Tray.Dispose(); d.Icon?.Dispose(); }
-        manager.Dispose(); pet.Close(); pet.Dispose(); panel?.Dispose(); dispatcher.Dispose(); base.ExitThreadCore();
+        SavePosition(); foreach (var d in devices.Values) { d.Tray.ContextMenuStrip?.Dispose(); d.Tray.Dispose(); d.Icon?.Dispose(); }
+        manager.ContextMenuStrip?.Dispose(); manager.Icon?.Dispose(); manager.Dispose(); pet.Close(); pet.Dispose(); panel?.Dispose(); dispatcher.Dispose(); base.ExitThreadCore();
     }
 }
 

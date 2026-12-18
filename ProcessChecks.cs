@@ -26,6 +26,8 @@ static class ProcessChecks
         var hanging = new FakeProcess("partial", neverExits: true);
         Expect<TimeoutException>(() => RunProcess(hanging, TimeSpan.FromMilliseconds(100)), "组件超时按超时报告，不等待到固定尽头");
         Require(hanging.Killed && hanging.ExitWaited, "组件超时后终止进程并有界等待退出");
+        try { NativeProcess.Read(new FakeProcess("{}", neverExits: true), TimeSpan.FromMilliseconds(50), CancellationToken.None, "HID 读取超时").GetAwaiter().GetResult(); Require(false, "自定义超时文案应抛出异常"); }
+        catch (TimeoutException ex) { Require(ex.Message == "HID 读取超时", "支持按组件类型自定义超时提示"); }
         var oversized = new FakeProcess(new string('x', 2_100_000));
         Expect<InvalidDataException>(() => RunProcess(oversized, TimeSpan.FromSeconds(2)), "组件输出超限拒绝接收");
         Require(oversized.Killed, "输出超限时终止组件，不继续累积内存");
@@ -92,6 +94,8 @@ static class ProcessChecks
             cancelledBt.Cancel();
             Expect<OperationCanceledException>(() => Bt("{\"devices\":[],\"message\":\"\"}\n", token: cancelledBt.Token), "蓝牙退出取消传播为取消，不伪装成超时成功");
         }
+        var stuckBt = ProviderRunner.ReadBluetooth(new StuckPipeProcess(), TimeSpan.FromMilliseconds(80), CancellationToken.None).GetAwaiter().GetResult();
+        Require(stuckBt.message.Contains("超时"), "蓝牙进程忽略终止且管道阻塞时有界返回，不死锁");
 
         System.Text.Json.JsonElement RunJson(NativeProcess.IComponentProcess component) => NativeProcess.Read(component, TimeSpan.FromSeconds(1), CancellationToken.None).GetAwaiter().GetResult();
         return checks.Select(s => "进程 · " + s).ToList();
@@ -118,6 +122,20 @@ static class ProcessChecks
             await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
         }
         public void Kill() { Killed = true; ExitCode = -1; }
+        public void Dispose() { }
+    }
+    sealed class BlockedReader : TextReader
+    {
+        public override ValueTask<string?> ReadLineAsync(CancellationToken cancellationToken) => new(new TaskCompletionSource<string?>().Task);
+        public override ValueTask<int> ReadAsync(Memory<char> buffer, CancellationToken cancellationToken = default) => new(new TaskCompletionSource<int>().Task);
+    }
+    sealed class StuckPipeProcess : NativeProcess.IComponentProcess
+    {
+        public TextReader Output { get; } = new BlockedReader();
+        public TextReader Error { get; } = new BlockedReader();
+        public int ExitCode => -1;
+        public Task WaitForExitAsync(CancellationToken cancellationToken) => Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+        public void Kill() { }
         public void Dispose() { }
     }
 }

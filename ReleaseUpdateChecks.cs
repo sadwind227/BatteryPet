@@ -54,6 +54,15 @@ static class ReleaseUpdateChecks
         var path = Fetch(parsed);
         check(File.ReadAllBytes(path).SequenceEqual(body) && Fetch(parsed) == path && stub.Calls == 1,
             "校验成功后保存，重复检查复用已验证文件");
+        var verified = ReleaseUpdates.SnapshotVerified(parsed, path);
+        check(ReleaseUpdates.MatchesVerified(verified, parsed, directory) &&
+            !ReleaseUpdates.MatchesVerified(verified, parsed with { Tag = "v99.10.1" }, directory) &&
+            !ReleaseUpdates.MatchesVerified(verified, parsed with { Sha256 = new string('0', 64) }, directory),
+            "已验证安装包快照匹配版本与摘要，变更后失效");
+        File.WriteAllBytes(path, [1, 2, 3]);
+        check(!ReleaseUpdates.MatchesVerified(verified, parsed, directory), "磁盘安装包大小变化后重新校验");
+        File.WriteAllBytes(path, body);
+        path = Fetch(parsed);
         bool failed = false;
         try { Fetch(parsed with { Sha256 = new string('0',64) }); }
         catch (InvalidDataException) { failed = true; }

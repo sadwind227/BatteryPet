@@ -84,6 +84,7 @@ sealed class PetInteraction
 // A per-pixel alpha surface avoids color-key fringes around the curved whale.
 abstract class AlphaWindow : Form
 {
+    Bitmap? surface;
     public bool LastPresentSucceeded { get; private set; }
     [StructLayout(LayoutKind.Sequential)] struct NativePoint { public int X, Y; public NativePoint(int x, int y) { X = x; Y = y; } }
     [StructLayout(LayoutKind.Sequential)] struct NativeSize { public int Width, Height; public NativeSize(int w, int h) { Width = w; Height = h; } }
@@ -105,23 +106,32 @@ abstract class AlphaWindow : Form
     protected override bool ShowWithoutActivation => true;
     protected override CreateParams CreateParams { get { var cp = base.CreateParams; cp.ExStyle |= 0x80000 | 0x08000000 | 0x80; return cp; } }
     protected abstract void DrawSurface(Graphics graphics);
+    void RenderInto(Bitmap bitmap)
+    {
+        using var graphics = Graphics.FromImage(bitmap);
+        graphics.Clear(Color.Transparent);
+        graphics.SmoothingMode = SmoothingMode.AntiAlias;
+        graphics.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+        DrawSurface(graphics);
+    }
     public Bitmap RenderBitmap()
     {
         var bitmap = new Bitmap(Width, Height, PixelFormat.Format32bppArgb);
         bitmap.SetResolution(96, 96);
-        using (var graphics = Graphics.FromImage(bitmap))
-        {
-            graphics.SmoothingMode = SmoothingMode.AntiAlias;
-            graphics.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
-            DrawSurface(graphics);
-        }
+        RenderInto(bitmap);
         return bitmap;
     }
     public void Present(byte opacity = 255)
     {
         if (!IsHandleCreated || IsDisposed || Width < 1 || Height < 1) return;
-        using var bitmap = RenderBitmap();
-        IntPtr screen = GetDC(IntPtr.Zero), memory = CreateCompatibleDC(screen), image = bitmap.GetHbitmap(Color.FromArgb(0));
+        if (surface == null || surface.Width != Width || surface.Height != Height)
+        {
+            surface?.Dispose();
+            surface = new Bitmap(Width, Height, PixelFormat.Format32bppArgb);
+            surface.SetResolution(96, 96);
+        }
+        RenderInto(surface);
+        IntPtr screen = GetDC(IntPtr.Zero), memory = CreateCompatibleDC(screen), image = surface.GetHbitmap(Color.FromArgb(0));
         IntPtr old = SelectObject(memory, image);
         try
         {
@@ -130,6 +140,11 @@ abstract class AlphaWindow : Form
             LastPresentSucceeded = UpdateLayeredWindow(Handle, screen, ref location, ref size, memory, ref origin, 0, ref blend, 2);
         }
         finally { SelectObject(memory, old); DeleteObject(image); DeleteDC(memory); ReleaseDC(IntPtr.Zero, screen); }
+    }
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing) { surface?.Dispose(); surface = null; }
+        base.Dispose(disposing);
     }
     protected override void OnShown(EventArgs e) { base.OnShown(e); ShowWindow(Handle, 4); Present(); }
 }
@@ -141,6 +156,7 @@ sealed class PetWindow : AlphaWindow
     readonly Action refresh, open, hide, save, change;
     readonly Stopwatch clock = Stopwatch.StartNew();
     readonly System.Windows.Forms.Timer timer = new() { Interval = 50 };
+    readonly System.Windows.Forms.Timer bubbleTimer = new();
     readonly PetInteraction interaction = new();
     readonly BatteryBubble bubble;
     readonly ToolTip tip = new();
@@ -152,9 +168,13 @@ sealed class PetWindow : AlphaWindow
     Point windowOrigin;
     bool hovered;
     double pokedAt = -10;
+    long lastDragPresent;
+    PetSnapshot? lastBubbleSnapshot;
     Rectangle visibleBounds;
     bool applyingSettings;
     public Rectangle VisibleBounds => visibleBounds;
+    internal bool AnimationTimerRunning => timer.Enabled;
+    internal int BubblePresentCount { get; private set; }
     [DllImport("user32.dll")] static extern int GetSystemMetricsForDpi(int index, uint dpi);
     int SideGap => Math.Max(1, GetSystemMetricsForDpi(2, (uint)DeviceDpi));
     Rectangle VisibleScreenBounds => new(new Point(Left + visibleBounds.Left, Top + visibleBounds.Top), visibleBounds.Size);
@@ -170,10 +190,11 @@ sealed class PetWindow : AlphaWindow
         ContextMenuStrip = new ContextMenuStrip { Renderer = new SeaMenuRenderer() };
         ContextMenuStrip.Opening += (_, _) => BuildMenu();
         timer.Tick += (_, _) => TickFrame();
+        bubbleTimer.Tick += (_, _) => { bubbleTimer.Stop(); DismissBubble(); };
         VisibleChanged += (_, _) =>
         {
-            if (Visible) { interaction.Dismiss(); timer.Start(); Present(); }
-            else { timer.Stop(); audio.Stop(); interaction.Cancel(); DismissBubble(); }
+            if (Visible) { interaction.Dismiss(); bubbleTimer.Stop(); Present(); SyncTimer(); }
+            else { timer.Stop(); bubbleTimer.Stop(); audio.Stop(); interaction.Cancel(); DismissBubble(); }
         };
         ApplySettings();
         Microsoft.Win32.SystemEvents.DisplaySettingsChanged += DisplayChanged;
@@ -217,9 +238,15 @@ sealed class PetWindow : AlphaWindow
         if (bottom) Top = oldArea.Bottom - visibleBounds.Bottom;
         else if (top) Top = oldArea.Top - visibleBounds.Top;
         TopMost = prefs.PetTopMost; bubble.TopMost = prefs.PetTopMost;
-        ClampToScreen(); Present(); UpdateBubble();
+        ClampToScreen(); Present(); UpdateBubble(); SyncTimer();
         }
         finally { applyingSettings = false; }
+    }
+    void SyncTimer()
+    {
+        bool active = Visible && (prefs.PetAnimate || Now - pokedAt < 0.65);
+        if (active) { if (!timer.Enabled) timer.Start(); }
+        else if (timer.Enabled) timer.Stop();
     }
     static readonly Dictionary<(Size, bool), Rectangle> builtinBounds = new();
     internal static Rectangle MeasureBuiltin(Size size, bool animate)
@@ -258,7 +285,7 @@ sealed class PetWindow : AlphaWindow
         menu.Items.Add(new ToolStripSeparator());
         var sizes = new ToolStripMenuItem($"角色大小 · {prefs.PetSize}%");
         foreach (int size in new[] { 60, 80, 100, 125, 150, 180 })
-            sizes.DropDownItems.Add(new ToolStripMenuItem(size + "%", null, (_, _) => { prefs.PetSize = size; change(); save(); }) { Checked = prefs.PetSize == size });
+            sizes.DropDownItems.Add(new ToolStripMenuItem(size + "%", null, (_, _) => { prefs.PetSize = size; change(); }) { Checked = prefs.PetSize == size });
         menu.Items.Add(sizes);
         var colors = new ToolStripMenuItem("角色配色");
         foreach (var theme in SeaTheme.Names)
@@ -290,9 +317,10 @@ sealed class PetWindow : AlphaWindow
             var desired = new Point(windowOrigin.X + cursor.X - origin.Value.X, windowOrigin.Y + cursor.Y - origin.Value.Y);
             // Constrain before moving the layered window, including while the mouse is captured.
             Location = PetBounds.ConstrainVisible(desired, visibleBounds, Screen.FromPoint(cursor).WorkingArea, SideGap);
-            bubble.Hide(); Present();
+            if (bubble.Visible) DismissBubble();
+            long nowMs = clock.ElapsedMilliseconds;
+            if (nowMs - lastDragPresent >= 16) { lastDragPresent = nowMs; Present(); }
         }
-        else if (hovered && prefs.PetAnimate) Present();
     }
     protected override void OnMouseUp(MouseEventArgs e)
     {
@@ -301,7 +329,7 @@ sealed class PetWindow : AlphaWindow
         bool wasDrag = interaction.Dragging;
         bool click = interaction.Up(Now, prefs.BubbleSeconds); Capture = false;
         if (wasDrag) { ClampToScreen(); save(); }
-        if (click) { pokedAt = Now; UpdateBubble(); if (prefs.ClickSoundEnabled) audio.Play(prefs.ClickSoundPath); refresh(); }
+        if (click) { pokedAt = Now; SyncTimer(); UpdateBubble(); if (prefs.ClickSoundEnabled) audio.Play(prefs.ClickSoundPath); refresh(); }
         Present();
     }
     protected override void OnMouseCaptureChanged(EventArgs e)
@@ -318,22 +346,33 @@ sealed class PetWindow : AlphaWindow
     {
         base.OnMouseWheel(e);
         if ((ModifierKeys & Keys.Control) == 0) return;
-        prefs.PetSize = Math.Clamp(prefs.PetSize + Math.Sign(e.Delta) * 5, 60, 180); change(); save();
+        prefs.PetSize = Math.Clamp(prefs.PetSize + Math.Sign(e.Delta) * 5, 60, 180); change();
     }
     void TickFrame()
     {
-        if (prefs.PetAnimate || Now - pokedAt < 0.65) Present();
-        if (interaction.BubbleVisible(Now)) UpdateBubble(); else if (bubble.Visible) bubble.Hide();
+        if (!Visible) { timer.Stop(); return; }
+        bool keepRunning = prefs.PetAnimate || Now - pokedAt < 0.65;
+        Present();
+        if (!keepRunning) timer.Stop();
     }
-    public void DataChanged() { Present(); UpdateBubble(); }
-    void DismissBubble() { interaction.Dismiss(); bubble.Hide(); }
+    public void DataChanged() => UpdateBubble();
+    void DismissBubble() { bubbleTimer.Stop(); interaction.Dismiss(); bubble.Hide(); lastBubbleSnapshot = null; }
     void UpdateBubble()
     {
-        if (!Visible || !interaction.BubbleVisible(Now)) { bubble.Hide(); return; }
+        if (!Visible || !interaction.BubbleVisible(Now)) { bubbleTimer.Stop(); bubble.Hide(); lastBubbleSnapshot = null; return; }
+        int remainingMs = Math.Max(50, (int)Math.Ceiling((interaction.BubbleUntil - Now) * 1000));
+        bubbleTimer.Stop();
+        bubbleTimer.Interval = remainingMs;
+        bubbleTimer.Start();
         var area = Screen.FromRectangle(VisibleScreenBounds).WorkingArea;
-        bubble.Bounds = PetBounds.PlaceBubble(VisibleScreenBounds, new((int)(258 * DeviceDpi / 96f), (int)(150 * DeviceDpi / 96f)), area);
+        var desiredBounds = PetBounds.PlaceBubble(VisibleScreenBounds, new((int)(258 * DeviceDpi / 96f), (int)(150 * DeviceDpi / 96f)), area);
+        var snap = reading();
+        if (bubble.Visible && bubble.Bounds == desiredBounds && snap == lastBubbleSnapshot) return;
+        bubble.Bounds = desiredBounds;
         if (!bubble.Visible) bubble.Show(this);
         bubble.Present();
+        lastBubbleSnapshot = snap;
+        BubblePresentCount++;
     }
     protected override void DrawSurface(Graphics graphics)
     {
@@ -378,7 +417,7 @@ sealed class PetWindow : AlphaWindow
     }
     protected override void Dispose(bool disposing)
     {
-        if (disposing) { Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= DisplayChanged; timer.Dispose(); bubble.Dispose(); tip.Dispose(); audio.Dispose(); customImage?.Dispose(); ContextMenuStrip?.Dispose(); }
+        if (disposing) { Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= DisplayChanged; timer.Dispose(); bubbleTimer.Dispose(); bubble.Dispose(); tip.Dispose(); audio.Dispose(); customImage?.Dispose(); ContextMenuStrip?.Dispose(); }
         base.Dispose(disposing);
     }
 }
@@ -396,7 +435,7 @@ sealed class BatteryBubble : AlphaWindow
         using var body = Ui.Round(new RectangleF(3, 2, 252, 134), 19);
         using var fill = new SolidBrush(Color.FromArgb(249, 252, 252)); g.FillPath(fill, body);
         using var edge = new Pen(Color.FromArgb(218, 230, 230)); g.DrawPath(edge, body);
-        using var title = Ui.DrawFont(9, FontStyle.Bold); using var number = Ui.DrawFont(29, FontStyle.Bold); using var small = Ui.DrawFont(8);
+        var title = Ui.DrawFont(9, FontStyle.Bold); var number = Ui.DrawFont(29, FontStyle.Bold); var small = Ui.DrawFont(8);
         Ui.Text(g, d.Demo ? "模拟设备 · 非真实电量" : d.Name, title, Ui.Ink, new(17, 13, 224, 21));
         string value = d.Percent.HasValue ? d.Percent + "%" : "—";
         var color = !d.Fresh ? Ui.Muted : d.Percent < d.LowThreshold ? Color.FromArgb(222, 104, 113) : Ui.AccentDark;

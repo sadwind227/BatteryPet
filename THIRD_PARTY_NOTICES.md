@@ -22,7 +22,7 @@ Copyright © 2026 sadwind227（清风）
 
 ## Windows executable host
 
-BatteryPet 0.9.0 bundles official Microsoft .NETCore and WindowsDesktop runtime 8.0.27 assets for self-contained Windows x64 deployment. It includes no Python interpreter or Python application scripts. Runtime package-byte hashes are pinned in the release file list.
+BatteryPet 0.9.1 bundles official Microsoft .NETCore and WindowsDesktop runtime 8.0.27 assets for self-contained Windows x64 deployment. It includes no Python interpreter or Python application scripts. Runtime package-byte hashes are pinned in the release file list.
 
 微软运行库独立保留自身授权；coreclr.dll、部分 WPF 原生库与 D3DCompiler 的许可并非 BatteryPet 的 MIT。完整来源、许可证映射及第三方声明见 [运行库说明](licenses/dotnet/README.md)。程序源码仍采用根目录 MIT；系统 DLL 和字体通过系统 API 使用，不从 Windows 系统目录复制。
 

@@ -178,6 +178,9 @@ static class UiChecks
             automatic.Checked = true; checkUpdates.Checked = false;
             Require(!automatic.Enabled && !prefs.CheckUpdates && prefs.DownloadUpdates, "暂停自动检查时禁用下载开关并记住选择");
             checkUpdates.Checked = true; automatic.Checked = false;
+            prefs.CheckUpdates = false; prefs.DownloadUpdates = true; resourcePage.Sync();
+            Require(!checkUpdates.Checked && automatic.Checked && !automatic.Enabled, "SettingsPage.Sync 同步更新开关状态");
+            prefs.CheckUpdates = true; prefs.DownloadUpdates = false; resourcePage.Sync();
             var refreshSeconds = Descendants(resourcePage).OfType<NumericUpDown>().Single();
             Require(!refreshSeconds.Parent!.Controls.OfType<Label>().Any(label => label.Bounds.IntersectsWith(refreshSeconds.Bounds)), "刷新间隔数字输入框不被文字标签遮挡");
             refreshSeconds.Value = 120;
@@ -272,7 +275,7 @@ static class UiChecks
             controls.OfType<Button>().Single(b => b.Text == "关于与版本").PerformClick(); Application.DoEvents();
             var about = Descendants(form).OfType<AboutPage>().Single();
             var directory = Descendants(about).OfType<ComboBox>().Single();
-            Require(about.Visible && directory.Items.Count == 17, "关于页列出从 0.1.0 到当前的 17 个历史版本");
+            Require(about.Visible && directory.Items.Count == 18 && directory.Items[0]?.ToString()?.StartsWith("v0.9.1") == true, "关于页列出从 0.1.0 到当前的 18 个历史版本");
             var github = Descendants(about).OfType<LinkLabel>().Single(l => l.Name == "githubLink");
             Require(github.Text.Contains("https://github.com/sadwind227/BatteryPet") && github.LinkArea.Length > 0 && about.Visible, "关于页显示可点击的 GitHub 项目地址");
             directory.SelectedIndex = directory.Items.Count - 1;
@@ -306,6 +309,13 @@ static class UiChecks
             using (var pet = new PetWindow(new() { PetImagePath = Path.Combine(fixtures, "missing.png") }, () => new("测试", 86, true, false, false, "", true), () => { }, () => { }, () => { }, () => { }, () => { }))
             {
                 Require(pet.ResourceWarning.Length > 0, "自定义图片丢失时回退内置角色");
+            }
+            using (var pet = new PetWindow(new() { PetAnimate = false }, () => new("测试", 86, true, false, false, "", true), () => { }, () => { }, () => { }, () => { }, () => { }))
+            {
+                _ = pet.Handle; pet.Show(); Application.DoEvents();
+                Require(!pet.AnimationTimerRunning, "关闭动画后空闲时不空转动画计时器");
+                pet.DataChanged();
+                Require(pet.BubblePresentCount == 0, "气泡未显示时数据变化不重绘气泡");
             }
             using (var pet = new PetWindow(new() { PetImagePath = imported }, () => new("测试", 86, true, false, false, "", true), () => { }, () => { }, () => { }, () => { }, () => { }))
             {

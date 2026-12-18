@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-param([string]$Version = '0.9.0')
+param([string]$Version = '0.9.1')
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 $declared = ([xml](Get-Content -LiteralPath (Join-Path $root 'BatteryPet.csproj') -Raw -Encoding UTF8)).Project.PropertyGroup.Version

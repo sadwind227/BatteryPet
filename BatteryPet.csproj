@@ -7,7 +7,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <AssemblyName>BatteryPet</AssemblyName>
-    <Version>0.9.0</Version>
+    <Version>0.9.1</Version>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <Authors>sadwind227</Authors>
     <Copyright>Copyright (c) 2026 sadwind227</Copyright>

@@ -8,13 +8,24 @@ Windows 电量托盘 · 互动桌宠 · Agent 辅助设备适配
 
 [English](README.md) · [下载程序](https://github.com/sadwind227/BatteryPet/releases) · [版本记录](CHANGELOG.md) · [详细操作](docs/USER_GUIDE.zh-CN.md)
 
-**v0.9.0 · 预览版 · Windows x64 · MIT 许可**
+**v0.9.1 · 预览版 · Windows x64 · MIT 许可**
 
 <img src="docs/images/pet-themes.png" alt="三种自绘鲸鱼配色与点击反馈" width="760">
 
 </div>
 
 BatteryPet 把支持的外设电量显示成清晰的像素托盘图标。点击桌宠才弹出电量气泡，也可以只保留托盘，安静运行。
+
+## v0.9.1 更新亮点
+
+- **多品牌 2.4G / USB 实验支持与蓝牙直读**：覆盖罗技 LIGHTSPEED、雷蛇 Viper Ultimate、ATK、迈从 K7 V2 Ultra+、ROG Omni（含 17 组 VID/PID 与 17 个 ROG 配对子设备 PID），以及蓝牙 BLE 标准电量服务（`0x180F` / `0x2A19`）与 Windows 电量报告。
+- **五步引导式设备适配与更新检查**：本地只读分析厂商客户端、导出 agent 任务并支持双值对照验证；支持启动及每 6 小时检查 GitHub 更新与安装包 SHA-256 校验。
+- **v0.9.1 后台占用与稳定性优化**：
+  - 修复高回报率（1000Hz+）鼠标悬停桌宠时的全量重绘与 CPU 飙升，拖动重绘节流至 16ms；
+  - 关闭动画且无交互时自动停止 50ms 定时器，静态电量气泡改为按需绘制，`AlphaWindow` 复用后台绘图表面；
+  - 托盘图标按参数缓存复用，右键菜单仅创建一次（避免 60 秒自动刷新顶关已打开的菜单）；结果合并改为 O(N+M) 字典，隐藏面板跳过控件重排；
+  - 后台定时更新检查缓存已验证安装包快照，跳过约 68 MB 重复 SHA-256 哈希；
+  - 蓝牙子进程超时后补齐 2 秒有界退出与管道排空防死锁；`NativeHid` 复用异步事件与重叠缓冲；`RogOmni` 传入去重接口列表防止重复路径异常。
 
 ## 下载与启动
 
@@ -24,11 +35,11 @@ BatteryPet 把支持的外设电量显示成清晰的像素托盘图标。点击
 
 | 文件 | 适合谁 | 使用方式 |
 | --- | --- | --- |
-| `BatteryPet-v0.9.0-Setup.exe` | 普通用户、从旧版升级的用户 | 安装向导中输入或浏览安装位置，完成后从开始菜单启动。后续升级会记住上次选择的位置。 |
-| `BatteryPet-v0.9.0-windows-x64-preview.zip` | 希望自行解压、移动或保留多个版本的用户 | 完整解压到可写目录，运行其中的 `BatteryPet.exe`；无需运行安装器。 |
-| `BatteryPet-v0.9.0-source.zip` | 开发者、想查看源码的用户 | 包含源码、构建脚本和文档，需要自行编译；不能解压后直接当成程序运行。 |
+| `BatteryPet-v0.9.1-Setup.exe` | 普通用户、从旧版升级的用户 | 安装向导中输入或浏览安装位置，完成后从开始菜单启动。后续升级会记住上次选择的位置。 |
+| `BatteryPet-v0.9.1-windows-x64-preview.zip` | 希望自行解压、移动或保留多个版本的用户 | 完整解压到可写目录，运行其中的 `BatteryPet.exe`；无需运行安装器。 |
+| `BatteryPet-v0.9.1-source.zip` | 开发者、想查看源码的用户 | 包含源码、构建脚本和文档，需要自行编译；不能解压后直接当成程序运行。 |
 
-上面的文件名以本地准备的 v0.9.0 为例，实际已发布版本和附件以 [Releases 页面](https://github.com/sadwind227/BatteryPet/releases)为准。GitHub 自动生成的 **Source code (zip/tar.gz)** 也是源码，不是便携程序包。
+上面的文件名对应本地构建的 v0.9.1，实际已发布版本和附件以 [Releases 页面](https://github.com/sadwind227/BatteryPet/releases)为准。GitHub 自动生成的 **Source code (zip/tar.gz)** 也是源码，不是便携程序包。
 
 ### 首次使用
 
@@ -76,7 +87,7 @@ BatteryPet 把支持的外设电量显示成清晰的像素托盘图标。点击
 | 设备 | 连接方式 | 当前状态 |
 | --- | --- | --- |
 | 罗技 G502 X LIGHTSPEED，接收器 `046D:C547` | 2.4G | 已实机读取百分比 |
-| 其他 LIGHTSPEED、雷蛇 Viper Ultimate、ATK、迈从 K7 V2 Ultra+、ROG Omni | USB / 2.4G | 当前源码实验支持，见[接口和验证范围](https://github.com/sadwind227/BatteryPet/blob/v0.9.0-dev/docs/HID_ENGINE.zh-CN.md) |
+| 其他 LIGHTSPEED、雷蛇 Viper Ultimate、ATK、迈从 K7 V2 Ultra+、ROG Omni | USB / 2.4G | 当前源码实验支持，见[接口和验证范围](https://github.com/sadwind227/BatteryPet/blob/v0.9.1/docs/HID_ENGINE.zh-CN.md) |
 | 用户导入的 Feature/Input 适配 | 厂商 HID 接口 | 实验性，需要本地对照验证 |
 | BLE 标准电量服务 0x180F / 0x2A19 | 蓝牙 LE | 已实现，成功直读尚待实机对照 |
 | Windows 提供的电量报告 | 蓝牙，含部分经典蓝牙设备 | 已取得系统报告，在线状态可能未知 |
@@ -106,10 +117,10 @@ v0.4.2 在 20 个逻辑处理器的电脑上，短时受控采样得到：默认
 ```powershell
 dotnet build -c Release
 python -m unittest test_provider.py test_adaptation.py
-powershell -ExecutionPolicy Bypass -File scripts/package.ps1 -Version 0.9.0
+powershell -ExecutionPolicy Bypass -File scripts/package.ps1 -Version 0.9.1
 ```
 
-打包脚本按审核过的文件清单生成程序 ZIP、源码 ZIP、SHA-256 校验值和文件清单，输出到 `artifacts/releases/v0.9.0`，排除缓存、旧发布包和个人配置。
+打包脚本按审核过的文件清单生成程序 ZIP、源码 ZIP、SHA-256 校验值和文件清单，输出到 `artifacts/releases/v0.9.1`，排除缓存、旧发布包和个人配置。
 
 程序检查参数：`--ui-check`、`--adapt-check`、`--icon-check`。`--demo` 使用独立配置和明确标记的模拟值。[验证记录](docs/TESTING.zh-CN.md)。
 
